@@ -29,6 +29,12 @@
 <symbol id="i-crouch" viewBox="0 0 24 24"><path d="M12 17l-8-8h5V3h6v6h5zM5 19h14v2.500H5z" fill="currentColor"/></symbol>
 <symbol id="i-light" viewBox="0 0 24 24"><path d="M3 9h9l4-3v12l-4-3H3zm15-1l4-2v2.400L18 10zm0 3h4.500v2H18zm0 3l4 2.600V18l-4-2z" fill="currentColor"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 3l7 7 7-7 2 2-7 7 7 7-2 2-7-7-7 7-2-2 7-7-7-7z" fill="currentColor"/></symbol>
+<symbol id="i-craft" viewBox="0 0 24 24"><path d="M13 2h6l3 4-3 1-2-1-1.500 1.500L18 10 8.500 21.500 5 22l-3-3 .5-3.500L13.500 5.500z" fill="currentColor"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><path d="M5 2h14v20H5zm3 4v2h8V6zm0 4v2h8v-2zm0 4v2h5v-2z" fill="currentColor" fill-rule="evenodd"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z" fill="currentColor"/><path d="M16 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13" stroke="currentColor" stroke-width="2.200" fill="none"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M10 2h4l.6 3 2 1.200 3-1 2 3.500L19.200 11v2l2.400 2.300-2 3.500-3-1-2 1.200-.6 3h-4l-.6-3-2-1.200-3 1-2-3.500L4.800 13v-2L2.400 8.700l2-3.500 3 1 2-1.200zm2 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z" fill="currentColor" fill-rule="evenodd"/></symbol>
+<symbol id="i-body" viewBox="0 0 24 24"><path d="M5 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5 1h9l3 3v3H10zM2 19h20v2H2z" fill="currentColor"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M3 13l3-3 4 4L19 4l3 3-12 13z" fill="currentColor"/></symbol>
 </defs></svg>
 <canvas id="view"></canvas>
 <div id="vig"></div><div id="dmg"></div>
@@ -38,7 +44,7 @@
   <div id="top"><div id="compass"><canvas id="cmp" width="440" height="44"></canvas></div><div id="clock"></div></div>
   <nav id="keys"><button id="bBag" aria-label="Bag"><svg><use href="#i-bag"/></svg></button><button id="bMap" aria-label="Map"><svg><use href="#i-map"/></svg></button><button id="bMenu" aria-label="Pause"><svg><use href="#i-menu"/></svg></button></nav>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="mark"></div>
-  <div id="bubbles"></div><div id="toasts" role="status"></div><div id="got"></div>
+  <div id="marks" aria-hidden="true"></div><div id="bubbles"></div><div id="place" role="status"></div><div id="toasts" role="status"></div><div id="got"></div>
   <div id="mid"><div id="hint" hidden></div><div id="busy" hidden><span></span><b><i></i></b></div><button id="pill" hidden></button></div>
   <div id="stick"><div id="knob"></div></div>
   <div id="acts"><button id="bFire" aria-label="Attack or use"><svg><use href="#i-hit"/></svg></button><button id="bAim" aria-label="Aim"><svg><use href="#i-aim"/></svg></button><button id="bReload" aria-label="Reload"><svg><use href="#i-reload"/></svg></button><button id="bJump" aria-label="Jump"><svg><use href="#i-jump"/></svg></button><button id="bCrouch" aria-label="Crouch"><svg><use href="#i-crouch"/></svg></button><button id="bLight" aria-label="Flashlight"><svg><use href="#i-light"/></svg></button></div>
@@ -55,6 +61,7 @@
 <script src="js/audio.js"></script>
 <script src="js/input.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/bag.js"></script>
 <script src="js/models.js"></script>
 <script src="js/main.js"></script>
 <script src="js/app.js"></script>

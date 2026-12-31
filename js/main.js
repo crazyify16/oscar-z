@@ -2,18 +2,54 @@
 (function () {
 const OZ = window.OZ, T = window.THREE, W = OZ.world, E = OZ.ent, P = OZ.player, U = OZ.ui, clamp = OZ.clamp, lerp = OZ.lerp, smooth = OZ.smooth, $ = id => document.getElementById(id);
 const coarse = matchMedia('(pointer:coarse)').matches, KEY = 'oscarz.save.v1', SKEY = 'oscarz.set.v1';
-OZ.set = { quality: coarse ? 'med' : 'high', sens: 1, sound: .9, music: .55, invert: 0, bob: 1 }; try { Object.assign(OZ.set, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch (e) { } OZ.saveSet = () => { try { localStorage.setItem(SKEY, JSON.stringify(OZ.set)); } catch (e) { } };
+OZ.set = { quality: coarse ? 'med' : 'high', sens: 1, master: .9, sound: .9, amb: .8, ui: .7, music: .6, explore: 1, look: 'ps2', invert: 0, bob: 1 }; try { Object.assign(OZ.set, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch (e) { } OZ.saveSet = () => { try { localStorage.setItem(SKEY, JSON.stringify(OZ.set)); } catch (e) { } };
 OZ.assets = { chars: null, props: {} }; OZ.viewFar = 200; OZ.fogFar = 260;
 const G = OZ.game = { running: false, s: null, light: 1, fogK: 1, rain: 0, fov: 70, wave: null, heli: null, muzzle: 0, ended: false };
 let ren, scene, cam, sun, hemi, torch, pl = [], rain, px = 1, slow = 0, fast = 0, time = 0;
 
 // ---------- renderer ----------
 function initGL() {
-  ren = OZ.ren = new T.WebGLRenderer({ canvas: $('view'), antialias: !coarse, powerPreference: 'high-performance' }); ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05; scene = OZ.scene = new T.Scene(); scene.fog = new T.Fog(0x8899a0, 30, 260); cam = OZ.camera = new T.PerspectiveCamera(70, 1, .05, 1200); scene.add(cam);
+  ren = OZ.ren = new T.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' }); ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05; scene = OZ.scene = new T.Scene(); scene.fog = new T.Fog(0x8899a0, 30, 260); cam = OZ.camera = new T.PerspectiveCamera(70, 1, .05, 1200); scene.add(cam);
   hemi = new T.HemisphereLight(0xffffff, 0x554433, 1); sun = new T.DirectionalLight(0xffffff, 2); sun.shadow.mapSize.set(1536, 1536); const c = sun.shadow.camera; c.left = c.bottom = -38; c.right = c.top = 38; c.near = 1; c.far = 160; sun.shadow.bias = -.0006; sun.shadow.normalBias = .06; scene.add(hemi, sun, sun.target); torch = new T.SpotLight(0xfff0cf, 0, 46, .52, .55, 1.1); torch.position.set(.15, -.1, 0); torch.target.position.set(0, -.05, -5); cam.add(torch, torch.target); for (let i = 0; i < 2; i++) { const p = new T.PointLight(0xff9040, 0, 16, 1.6); scene.add(p); pl.push(p); }
-  addEventListener('resize', size); size(); $('view').addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); U.toast('Graphics paused. Reload the page if it does not come back.', 'bad'); });
+  initPost(); addEventListener('resize', size); size(); $('view').addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); U.toast('Graphics paused. Reload the page if it does not come back.', 'bad'); });
 }
-function size() { const w = innerWidth, h = innerHeight; const cap = { low: 1, med: 1.35, high: 2 }[OZ.set.quality]; ren.setPixelRatio(Math.min(devicePixelRatio || 1, coarse ? Math.min(cap, 1.6) : cap) * px); ren.setSize(w, h, false); cam.aspect = w / h; G.fov = w < h ? 78 : h < 500 ? 62 : 68; cam.fov = G.fov; cam.updateProjectionMatrix(); if (U.open) U.render(); }
+// ---------- the picture: the world is drawn small, then graded, dithered and scaled up like an early-2000s console ----------
+let rt = null, pq, pmat, pcam; const RETRO = 448;
+function initPost() {
+  pcam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); pmat = new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, res: { value: new T.Vector2(1, 1) }, time: { value: 0 }, retro: { value: 1 }, low: { value: 0 }, night: { value: 0 } },
+    vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: `uniform sampler2D t;uniform vec2 res;uniform float time,retro,low,night;varying vec2 v;
+float b2(vec2 a){a=floor(a);return fract(a.x*.5+a.y*a.y*.75);} float b4(vec2 a){return b2(.5*a)*.25+b2(a);} float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){
+ vec2 uv=v; if(retro>.5){vec2 p=v*res+.5,i=floor(p),f=p-i;f=clamp((f-.5)*2.+.5,0.,1.);uv=(i+f-.5)/res;}
+ vec3 c=texture2D(t,uv).rgb; vec2 q=vec2(3.5)/res; vec3 g=vec3(0.);
+ g+=max(texture2D(t,uv+q*vec2(1.,.6)).rgb-.75,0.);g+=max(texture2D(t,uv+q*vec2(-1.,.6)).rgb-.75,0.);g+=max(texture2D(t,uv+q*vec2(.6,-1.)).rgb-.75,0.);g+=max(texture2D(t,uv+q*vec2(-.6,-1.)).rgb-.75,0.);
+ gl_FragColor=vec4(c+min(g,vec3(3.))*.11,1.);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ c=gl_FragColor.rgb; float l=dot(c,vec3(.299,.587,.114));
+ c=mix(vec3(l),c,.84-low*.6); c+=mix(vec3(-.012,.012,.02),vec3(.03,.012,-.03),smoothstep(.1,.75,l))*(1.-low); c=mix(c,c*c*(3.-2.*c),.32*(1.-night)); c=pow(max(c,0.),vec3(1.-.24*night));
+ vec2 e=(v-.5)*vec2(1.05,1.); c*=1.-dot(e,e)*(.62+night*.3);
+ c+=(h(floor(v*res)+fract(time)*61.)-.5)*(.026+night*.02);
+ if(retro>.5){float n=40.;c=floor(c*n+b4(v*res))/n;}
+ gl_FragColor=vec4(c,1.);}` });
+  pq = new T.Scene(); const m = new T.Mesh(new T.PlaneGeometry(2, 2), pmat); m.frustumCulled = false; pq.add(m);
+}
+function target(w, h, msaa, retro) {
+  w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h)); if (rt && rt.width === w && rt.height === h && rt.samples === msaa) return; if (rt) rt.dispose();
+  rt = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples: msaa, minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false }); pmat.uniforms.t.value = rt.texture; pmat.uniforms.res.value.set(w, h);
+  if (G.noPost === undefined) { const gl = ren.getContext(); ren.setRenderTarget(rt); G.noPost = gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE; ren.setRenderTarget(null); }
+}
+function size(e) { // the panel is only redrawn when the window itself changed
+  const w = innerWidth, h = innerHeight, q = OZ.set.quality, dpr = devicePixelRatio || 1, retro = OZ.set.look === 'ps2', cap = { low: 1, med: 1.35, high: 2 }[q];
+  if (retro) { ren.setPixelRatio(Math.min(dpr, coarse ? 1.6 : 1.5)); const k = clamp(RETRO * (q === 'low' ? .85 : q === 'high' && !coarse ? 1.2 : 1) / Math.min(w, h), .2, 1.4) * Math.sqrt(px); target(w * k, h * k, 0); }
+  else { const pr = Math.min(dpr, coarse ? Math.min(cap, 1.6) : cap) * px; ren.setPixelRatio(pr); target(w * pr, h * pr, coarse || q === 'low' ? 0 : 4); }
+  pmat.uniforms.retro.value = retro ? 1 : 0; ren.setSize(w, h, false); cam.aspect = w / h; G.fov = w < h ? 78 : h < 500 ? 62 : 68; cam.fov = G.fov; cam.updateProjectionMatrix(); if (e && U.open) U.render();
+}
+function present() {
+  if (G.noPost) return ren.render(scene, cam); const u = pmat.uniforms; u.time.value = time; u.night.value = 1 - G.light; u.low.value = lerp(u.low.value, P.st && P.st.hp < 30 ? .5 - P.st.hp / 60 : 0, .08);
+  ren.setRenderTarget(rt); ren.render(scene, cam); ren.setRenderTarget(null); ren.render(pq, pcam);
+}
 OZ.applyQuality = () => { px = 1; const q = OZ.set.quality, sh = q === 'high'; ren.shadowMap.enabled = sh; ren.shadowMap.type = T.PCFSoftShadowMap; sun.castShadow = sh; scene.traverse(o => { if (o.material && o.material.needsUpdate !== undefined && !o.isSprite) o.material.needsUpdate = true; }); W.grass.visible = q !== 'low'; W.gx = 1e9; size(); };
 
 // ---------- sky, light, weather ----------
@@ -36,6 +72,7 @@ function updRain(dt) { rain.visible = G.rain > .05 && !P.indoors; if (!rain.visi
 
 // ---------- saving ----------
 const blank = () => ({ v: 1, time: 0, born: 0, clock: 7.2, day: 1, kills: 0, bandits: 0, murders: 0, hunted: 0, fish: 0, crafted: 0, deaths: 0, havenAnger: 0, campDown: {}, havenDown: {}, parts: {}, got: {}, looted: {}, drops: [], placed: [], felled: [], marks: [], wx: 'clear', wxT: 160, wendell: 0 });
+G.info = () => { const o = read(); if (!o) return ''; const h = Math.floor(o.clock), m = Math.floor(o.clock % 1 * 12) * 5, p = W.placeAt(o.p.x, o.p.z, 30); return 'Day ' + o.day + ', ' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + (p ? ', ' + p.name : ''); };
 G.data = () => { const s = G.s, o = Object.assign({}, s, { at: Date.now(), p: { x: +P.x.toFixed(2), z: +P.z.toFixed(2), y: +P.y.toFixed(2), yaw: +P.yaw.toFixed(2), inv: P.inv, gear: P.gear, st: P.st, sel: P.sel } }); o.placed = s.placed.map(q => { const c = {}; for (const k in q) if (k[0] !== '_') c[k] = q[k]; return c; }); return o; };
 G.save = () => { if (!G.s || P.dead || !G.running) return; try { const j = JSON.stringify(G.data()); localStorage.setItem(KEY, j); OZ.cloud.push(j); } catch (e) { } }; const read = () => { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.v === 1 && o.p && Array.isArray(o.p.inv) ? o : null; } catch (e) { return null; } };
 // optional: the same save on phone and computer, through the page's private store
@@ -43,16 +80,16 @@ OZ.cloud = { ref: null, busy: false, last: 0, async init() { try { const c = win
 
 // ---------- life and death ----------
 function shore() { P.spawn(OZ.rand(-1.2, 1.2), 440, 0); P.safeT = 14; }
-function setup() { E.clear(); for (const t of W.trees) if (t.gone) { t.gone = false; t.hp = 4; t.col.on = true; const m = new T.Matrix4().compose(new T.Vector3(t.x, t.y - .25, t.z), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), t.a), new T.Vector3(t.s, t.s, t.s)); t.m.setMatrixAt(t.i, m); t.m.instanceMatrix.needsUpdate = true; } for (const n of G.s.felled) if (W.trees[n]) W.fellTree(W.trees[n]); for (const d of W.doors) { d.broken = false; d.hp = 70; d.open = false; d.a = 0; d.col.on = true; d.mesh.visible = true; d.mesh.rotation.y = d.base; } P.setupGround(); OZ.placed.load(); G.wave = null; G.ended = false; if (G.heli) { scene.remove(G.heli.m); G.heli = null; } W.gx = 1e9; G.cloud = undefined; G.far = 0; G.rain = 0; P.dirty = 1; }
+function setup() { E.clear(); for (const t of W.trees) if (t.gone) { t.gone = false; t.hp = 4; t.col.on = true; const m = new T.Matrix4().compose(new T.Vector3(t.x, t.y - .25, t.z), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), t.a), new T.Vector3(t.s, t.s, t.s)); t.m.setMatrixAt(t.i, m); t.m.instanceMatrix.needsUpdate = true; } for (const n of G.s.felled) if (W.trees[n]) W.fellTree(W.trees[n]); for (const d of W.doors) { d.broken = false; d.hp = 70; d.open = false; d.a = 0; d.col.on = true; d.mesh.visible = true; d.mesh.rotation.y = d.base; } P.setupGround(); OZ.placed.load(); G.wave = null; G.ended = false; G.at = null; if (G.heli) { scene.remove(G.heli.m); G.heli = null; } W.gx = 1e9; G.cloud = undefined; G.far = 0; G.rain = 0; P.dirty = 1; }
 G.begin = fresh => {
   const o = fresh ? null : read(); if (o) { const p = o.p; delete o.p; G.s = Object.assign(blank(), o); P.inv = p.inv; P.gear = p.gear; P.st = p.st; P.sel = p.sel || 0; P.dead = false; P.busy = null; setup(); P.spawn(p.x, p.z, p.yaw); P.y = p.y; P.safeT = 5; } else { G.s = blank(); P.fresh(); setup(); shore(); }
-  G.running = true; $('title').classList.add('off'); $('hud').hidden = false; U.closeAll(); U.dirty(); P.dressView(); if (coarse) OZ.input.mode(true); else OZ.input.mode(OZ.input.touch); if (!o) { U.flash('You washed up at South Landing. Search the crates on the pier.', 9000); setTimeout(() => G.running && G.s.time < 60 && U.flash('Open the bag to craft. The journal says how to get out.', 8000), 14000); } };
-G.toTitle = () => { G.save(); G.running = false; $('hud').hidden = true; $('title').classList.remove('off'); OZ.input.reset(); OZ.input.unlock(); U.title(!!read()); };
+  if (coarse) OZ.input.mode(true); else OZ.input.mode(OZ.input.touch); G.running = true; $('title').classList.add('off'); $('hud').hidden = false; U.closeAll(); U.dirty(); P.dressView(); if (!o) { U.flash('You washed up at South Landing. Search the crates on the pier.', 9000); setTimeout(() => G.running && G.s.time < 60 && U.flash('Open the bag to craft. The journal says how to get out.', 8000), 14000); } };
+G.toTitle = () => { G.save(); G.running = false; OZ.audio.hush(); OZ.audio.music('theme', .8); $('hud').hidden = true; $('title').classList.remove('off'); OZ.input.reset(); OZ.input.unlock(); U.title(!!read()); };
 G.die = why => { if (P.dead) return; P.dead = true; P.aim = 0; P.busy = null; P.stopPlacing(); G.wave = null; OZ.audio.play('zdie', .8, 1.2); OZ.input.reset(); setTimeout(() => { if (!P.dead) return; U.dead(why); }, 2300); };
 G.respawn = () => { // your gear stays where you fell
   const s = G.s, x = P.x, z = P.z, keep = []; for (const it of P.inv.concat(Object.values(P.gear))) if (it) keep.push(it); keep.forEach((it, i) => { const a = i * 2.4, r = .4 + i * .09; P.dropItem(it, x + Math.sin(a) * r, z + Math.cos(a) * r); }); s.grave = keep.length ? { x, z } : null; s.deaths++; s.born = s.time; s.kills = s.bandits = s.hunted = s.fish = s.crafted = 0; if (!(s.clock > 6 && s.clock < 17)) { s.clock = 7; s.day++; } const d = s.drops; if (d.length > 120) d.splice(0, d.length - 120); P.fresh(); E.clear(); if (s.bed && s.placed.some(o => o.type === 'bed')) { P.spawn(s.bed[0], s.bed[2], 0); P.y = s.bed[1] + .1; P.safeT = 10; } else { s.bed = null; shore(); } G.ended = false; U.dirty(); P.dressView(); G.save(); };
 G.sleep = o => { const s = G.s; if (E.zeds.some(e => !e.dead && (e.st === 'chase' || OZ.dist(e.x, e.z, P.x, P.z) < 14)) || E.npcs.some(n => !n.dead && n.hostileTo(P) && OZ.dist(n.x, n.z, P.x, P.z) < 50)) return U.toast('Not with something that close.', 'bad'); if (s.clock > 7 && s.clock < 17.5 && P.st.hp > 80) return U.toast('You are not tired. Come back in the evening.'); if (G.wave) return; P.doBusy('Sleeping', 2.6, () => { let h = (s.clock < 6.5 ? 6.5 : s.clock > 17 ? 30.5 : s.clock + 6) - s.clock; s.clock += h; if (s.clock >= 24) { s.clock -= 24; s.day++; } s.time += h * 40; const S = P.st; S.food = Math.max(6, S.food - h * 1.6); S.water = Math.max(6, S.water - h * 2); S.hp = Math.min(100, S.hp + h * 5); S.stam = 100; S.warm = Math.max(S.warm, 60); S.wet = 0; if (o) s.bed = [o.x, o.y, o.z]; for (const f of s.placed) if (f.type === 'fire') { f.fuel = 0; f.lit = 0; } E.clear(); P.safeT = 6; G.save(); U.toast('Morning of day ' + s.day + '.', 'good'); }); P.busy.cancel = false; };
-G.torch = () => { P.lightOn = !P.lightOn; OZ.audio.play('pickup', .3, 2); };
+G.torch = () => { P.lightOn = !P.lightOn; OZ.audio.play('dry', .4, 1.5); };
 G.damagePlaced = (o, d) => { o.hp = (o.hp === undefined ? 90 : o.hp) - d; OZ.audio.at('chop', o.x, o.z, .8); if (o.hp <= 0) { for (const it of o.inv || []) P.dropItem(it, o.x + OZ.rand(-.6, .6), o.z + OZ.rand(-.6, .6)); OZ.placed.remove(o); } };
 
 // ---------- the radio and the rescue ----------
@@ -71,13 +108,26 @@ function rescue(dt) {
 G.win = () => { G.ended = true; G.s.rescued = 1; if (G.heli) scene.remove(G.heli.m); G.heli = null; E.clear(); P.safeT = 30; G.save(); U.win(); };
 
 // ---------- frame ----------
-function audioMix(dt) { const n = 1 - G.light, ins = P.indoors ? .45 : 1, A = OZ.audio; A.loop('day', G.light * .42 * ins * (1 - G.rain * .7)); A.loop('night', n * .42 * ins * (1 - G.rain * .7)); A.loop('rain', G.rain * .55 * (P.indoors ? .6 : 1)); A.loop('fire', P.fireD < 14 ? (1 - P.fireD / 14) * .7 : 0); const hot = E.zeds.filter(e => !e.dead && (e.st === 'chase' || e.st === 'attack') && e.tgt === P && OZ.dist(e.x, e.z, P.x, P.z) < 30).length + E.npcs.filter(e => !e.dead && e.tgt === P && e.hostileTo(P) && e.lost < 5).length * 2; G.heat = lerp(G.heat || 0, hot >= 2 || G.wave ? 1 : 0, Math.min(1, dt * (hot >= 2 ? 1.5 : .25))); A.loop('chase', G.heat > .3 && !P.dead ? .7 : 0, true); const q = (G.s.time % 420) < 72; A.loop('theme', (q || n > .8 && (G.s.time % 200) < 72) && G.heat < .2 ? .45 : 0, true); }
+let oneT = 12;
+function audioMix(dt) {
+  const n = 1 - G.light, A = OZ.audio, S = P.st, still = U.open === 'pause' || U.open === 'settings' || U.open === 'how'; A.inside(P.indoors); const ins = P.indoors ? .7 : 1;
+  A.loop('day', G.light * .42 * ins * (1 - G.rain * .7)); A.loop('night', n * .42 * ins * (1 - G.rain * .7)); A.loop('rain', G.rain * .55 * ins); A.loop('fire', P.fireD < 14 ? (1 - P.fireD / 14) * .7 : 0);
+  A.loop('heart', !still && !P.dead && S.hp < 32 ? clamp(1.1 - S.hp / 34, .15, .9) : 0); A.loop('breath', !still && !P.dead && !P.swim && (P.puffed || S.stam < 24) ? .55 : 0);
+  if (!still && (oneT -= dt) < 0) { // now and then the valley makes a noise of its own
+    oneT = OZ.rand(16, 46); const pan = OZ.rand(-.8, .8), r = Math.random(); if (P.indoors) A.play('creak', OZ.rand(.25, .5), OZ.rand(.85, 1.1), pan); else if (G.rain < .4) { if (r < .13) A.play('farshot', OZ.rand(.25, .5), OZ.rand(.9, 1.05), pan); else if (n > .6) A.play('owl', OZ.rand(.25, .5), OZ.rand(.92, 1.05), pan); else if (r < .8) A.play('crow', OZ.rand(.2, .45), OZ.rand(.9, 1.1), pan); }
+  }
+  const hot = E.zeds.filter(e => !e.dead && (e.st === 'chase' || e.st === 'attack') && e.tgt === P && OZ.dist(e.x, e.z, P.x, P.z) < 30).length + E.npcs.filter(e => !e.dead && e.tgt === P && e.hostileTo(P) && e.lost < 5).length * 2; G.heat = lerp(G.heat || 0, hot >= 2 || G.wave ? 1 : 0, Math.min(1, dt * (hot >= 2 ? 1.5 : .25)));
+  if (P.dead) return A.music('death', .9, true); if (G.ended) return A.music('end', .9, true); if (G.wave || G.heli) return A.music('stand', .9); if (G.heat > (A.track() === 'chase' ? .15 : .3)) return A.music('chase', .8);
+  const hv = W.place('haven'), home = OZ.dist(P.x, P.z, hv.x, hv.z) < (A.track() === 'haven' ? 46 : 34) && !(G.s.havenAnger > 0), x = OZ.set.explore; if (home && x) return A.music('haven', .7);
+  A.music(x === 2 || x === 1 && (G.s.time + 40) % 330 < 130 ? n > .55 ? 'night' : 'day' : null, .85);
+}
 function lights() { const f = G.fires || []; pl.forEach((p, i) => { if (i === 1 && G.muzzle > 0) { p.position.set(P.x - Math.sin(P.yaw), P.y + 1.5, P.z - Math.cos(P.yaw)); p.color.setHex(0xffc070); p.intensity = 26; return; } const q = f[i]; if (q && q[0] < 60) { p.position.set(q[1].x, q[1].y + .9, q[1].z); p.color.setHex(0xff8a3a); p.intensity = (15 + Math.sin(time * 11 + i) * 2 + Math.sin(time * 23) * 1.5) * lerp(1, .35, G.light); } else p.intensity = 0; }); torch.intensity = P.lightOn && !P.dead ? lerp(46, 16, G.light) : 0; }
 G.tick = dt => { // one step of the simulation
   const s = G.s, night = s.clock < 5.5 || s.clock > 20.5; s.time += dt; s.clock += dt * (night ? 9 / 330 : 15 / 1080); if (s.clock >= 24) { s.clock -= 24; s.day++; U.toast('Day ' + s.day + '. Still here.'); } if (s.havenAnger > 0) s.havenAnger -= dt; G.muzzle -= dt; OZ.input.poll(dt); if (!P.dead) P.update(dt, time); E.update(dt, P); OZ.placed.update(dt, time); weather(dt); rescue(dt); W.updateDoors(dt, P.x, P.z);
+  const at = W.placeAt(P.x, P.z, -4), id = at ? at.id : null; if (id && id !== G.at) { G.at = id; s.been = s.been || {}; const first = !s.been[id]; s.been[id] = 1; if (first || s.time - (G.atT || -999) > 60) { U.place(at.name, at.safe ? 'Safe ground' : at.bandits ? 'Bandit ground' : ''); if (first) OZ.audio.play('sting', .7); } G.atT = s.time; }
   if (s.grave && OZ.dist(s.grave.x, s.grave.z, P.x, P.z) < 3) s.grave = null; for (const m of s.marks) if (m.cache && OZ.dist(m.x, m.z, P.x, P.z) < 3) { s.marks.splice(s.marks.indexOf(m), 1); break; } if ((G.sv = (G.sv || 15) - dt) < 0) { G.sv = 15; G.save(); }
 };
-G.draw = dt => { W.uT.value = time; sky(dt); updRain(dt); lights(); P.applyCam(cam, dt); W.updateGrass(P.x, P.z); W.cull(P.x, P.z, OZ.fogFar); W.water.visible = P.z > 120; ren.render(scene, cam); };
+G.draw = dt => { W.uT.value = time; sky(dt); updRain(dt); lights(); P.applyCam(cam, dt); W.updateGrass(P.x, P.z); W.cull(P.x, P.z, OZ.fogFar); W.water.visible = P.z > 120; present(); };
 let last = 0; function frame(t) {
   requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; if (!G.running || document.hidden || OZ.freeze) return; const dt = Math.min(.05, raw); time += dt; if (G.resize) { G.resize = 0; size(); } const stop = U.open && ['pause', 'settings', 'how', 'win'].includes(U.open) || OZ.input.lost; OZ.input.watch(t); if (!stop) G.tick(dt); U.frame(dt, cam); audioMix(dt); G.draw(dt);
   if (raw < .25) { if (raw > 1 / 34) slow++; else slow = Math.max(0, slow - .5); if (raw < 1 / 52) fast++; else fast = 0; if (slow > 70 && px > .62) { px = Math.max(.62, px - .12); slow = 0; G.resize = 1; } if (fast > 900 && px < 1) { px = Math.min(1, px + .08); fast = 0; G.resize = 1; } } }
@@ -85,15 +135,26 @@ let last = 0; function frame(t) {
 // ---------- loading ----------
 const tl = new T.TextureLoader(), tex = u => new Promise((ok, no) => tl.load('assets/img/' + u, t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, () => no(new Error(u))));
 async function loadModels() { if (!OZ.loadModels) return; await OZ.loadModels(); }
-function icons() { const cv = document.createElement('canvas'); cv.width = cv.height = 96; const c = cv.getContext('2d'), s = new T.Scene(), k = new T.PerspectiveCamera(24, 1, .01, 30); s.add(new T.HemisphereLight(0xffffff, 0x8a7a60, 2.2)); const d = new T.DirectionalLight(0xffffff, 2.6); d.position.set(-1, 2, 1.5); s.add(d); const pr = ren.getPixelRatio(), bx = new T.Box3(), ctr = new T.Vector3(), sz = new T.Vector3(); ren.setPixelRatio(1); ren.setSize(96, 96, false); ren.setClearColor(0, 0);
-  for (const id in OZ.ITEMS) { const o = OZ.itemMesh(id), w = new T.Group(); w.add(o); const g = OZ.ITEMS[id], long = g.dmg || id === 'rod' || id === 'stick'; w.rotation.set(long ? .0 : .35, long ? 1.57 : .6, 0); if (long) { const q = new T.Group(); q.add(w); q.rotation.z = -.7; if (g.gun) q.rotation.z = -.45; q.updateMatrixWorld(true); s.add(q); bx.setFromObject(q); o._q = q; } else { s.add(w); w.updateMatrixWorld(true); bx.setFromObject(w); o._q = w; } bx.getCenter(ctr); bx.getSize(sz); const r = Math.max(sz.x, sz.y, sz.z * .6) * .5; k.position.set(ctr.x, ctr.y, ctr.z + r / Math.tan(.2094) * 1.12 + sz.z * .5); k.lookAt(ctr); ren.render(s, k); c.clearRect(0, 0, 96, 96); c.drawImage(ren.domElement, 0, 0, 96, 96); OZ.icons[id] = cv.toDataURL('image/png'); s.remove(o._q); } ren.setPixelRatio(pr); size(); }
+function icons() { // food, gear and tools have painted icons; weapons are photographed from their own 3D models
+  const N = 384, M = 192, cv = document.createElement('canvas'), tmp = document.createElement('canvas'); cv.width = cv.height = M; tmp.width = tmp.height = N; const c = cv.getContext('2d'), tc = tmp.getContext('2d', { willReadFrequently: true }), s = new T.Scene(), k = new T.PerspectiveCamera(16, 1, .01, 60); OZ.iconImg = [];
+  s.add(new T.HemisphereLight(0xffffff, 0xa89a80, 2.6)); for (const [col, i, x, y, z] of [[0xfff3dc, 4.6, -1, 2, 2.4], [0xbfd6e6, 3.4, 1.6, -.4, 1.2], [0xffffff, 3, 0, 1.5, -2]]) { const d = new T.DirectionalLight(col, i); d.position.set(x, y, z); s.add(d); }
+  const pr = ren.getPixelRatio(), ex = ren.toneMappingExposure, bx = new T.Box3(), ctr = new T.Vector3(), sz = new T.Vector3(); ren.setPixelRatio(1); ren.setSize(N, N, false); ren.setClearColor(0, 0); ren.toneMappingExposure = ex * 1.02;
+  for (const id in OZ.ITEMS) {
+    const g = OZ.ITEMS[id]; if (g.cat !== 'weapon') { OZ.icons[id] = 'assets/img/i/' + id + '.webp'; OZ.iconImg.push(Object.assign(new Image(), { src: OZ.icons[id] })); continue; }
+    const w = new T.Group(), q = new T.Group(); const roll = new T.Group(); roll.add(OZ.itemMesh(id)); roll.rotation.z = id === 'axe' ? -1.57 : 0; w.add(roll); w.rotation.y = 1.57; q.add(w); q.rotation.set(.12, g.gun ? -.28 : -.2, g.gun ? id === 'pistol' ? -.3 : -.62 : -.8); q.updateMatrixWorld(true); s.add(q); bx.setFromObject(q); bx.getCenter(ctr); bx.getSize(sz); const r = Math.hypot(sz.x, sz.y) * .5;
+    k.position.set(ctr.x, ctr.y, ctr.z + r / Math.tan(.1396) + sz.z * .5); k.lookAt(ctr); ren.render(s, k); tc.clearRect(0, 0, N, N); tc.drawImage(ren.domElement, 0, 0, N, N);
+    const d = tc.getImageData(0, 0, N, N).data; let x0 = N, y0 = N, x1 = 0, y1 = 0; for (let y = 0; y < N; y += 2) for (let x = 0; x < N; x += 2) if (d[(y * N + x) * 4 + 3] > 30) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const W0 = x1 - x0 + 4, H0 = y1 - y0 + 4, f = M * .96 / Math.max(W0, H0); c.clearRect(0, 0, M, M); if (x1 > x0) { c.shadowColor = 'rgba(235,228,205,.55)'; c.shadowBlur = 3; c.imageSmoothingQuality = 'high'; c.drawImage(tmp, x0 - 2, y0 - 2, W0, H0, (M - W0 * f) / 2, (M - H0 * f) / 2, W0 * f, H0 * f); } OZ.icons[id] = cv.toDataURL('image/png'); s.remove(q);
+  }
+  ren.toneMappingExposure = ex; ren.setPixelRatio(pr); size();
+}
 async function start(hot) {
   try {
     $('hud').hidden = true; initGL(); U.progress(.08); const names = ['grass.jpg', 'siding.jpg', 'roof.jpg', 'floor.jpg', 'pine.png', 'tuft.png'], tx = {}; await Promise.all(names.map(async (n, i) => { tx[n.split('.')[0]] = await tex(n); U.progress(.1 + i * .03); })); U.progress(.26, 'Hauling in the wrecks'); await loadModels().catch(e => { console.warn('models', e); }); U.progress(.45, 'Raising the hills'); await new Promise(r => setTimeout(r, 30));
     W.build(scene, tx); U.progress(.6, 'Waking the infected'); E.init(scene); P.initView(cam); initRain(); icons(); U.progress(.92, 'Almost there'); U.initHud(); OZ.input.bind(); OZ.applyQuality(); await new Promise(r => setTimeout(r, 30));
     // draw one frame behind the title so the shaders are ready before play
     G.s = blank(); P.fresh(); P.spawn(0, 440, 0); setup(); sky(0); for (const k of ['zA', 'zB', 'bandit', 'friend']) { const v = E.makeVis(k); scene.add(v.root); v.root.position.set(0, 1, 430); v._tmp = 1; (start.v || (start.v = [])).push(v); } G.draw(0); start.v.forEach(v => scene.remove(v.root));
-    U.progress(1); U.title(!!read()); OZ.ready = true; requestAnimationFrame(t => { last = t; frame(t); }); OZ.cloud.init(); if (hot && hot.play && read()) G.begin(false);
+    U.progress(1); U.title(!!read()); OZ.audio.music('theme', .8); if (window.ozApp) OZ.audio.start(); else for (const ev of ['pointerup', 'keydown']) document.addEventListener(ev, () => OZ.audio.start(), { once: true }); OZ.ready = true; requestAnimationFrame(t => { last = t; frame(t); }); OZ.cloud.init(); if (hot && hot.play && read()) G.begin(false);
   } catch (e) { console.error(e); $('bar').hidden = true; $('load').textContent = /webgl/i.test(e.message) ? 'This browser could not start 3D graphics. Try Chrome or Safari with hardware acceleration on.' : 'The game could not load. Check your connection and reload the page.'; }
 }
 addEventListener('visibilitychange', () => { if (document.hidden) { G.save(); if (OZ.audio.ctx) OZ.audio.ctx.suspend().catch(() => { }); } else if (OZ.audio.ctx) OZ.audio.ctx.resume().catch(() => { }); }); addEventListener('pagehide', () => G.save());
