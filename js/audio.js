@@ -1,0 +1,15 @@
+// Oscar Z: sound. Clips are decoded once, loops cross-fade, world sounds pan and fade with distance
+(function () {
+const OZ = window.OZ, NAMES = ['day', 'night', 'rain', 'fire', 'rifle', 'pistol', 'reload', 'swing', 'hit', 'chop', 'step', 'stepwood', 'groan1', 'groan2', 'screech1', 'screech2', 'zattack', 'zdie', 'hurt', 'eat', 'drink', 'bandage', 'pickup', 'craft', 'thunder', 'heli', 'radio', 'theme', 'chase'];
+const A = OZ.audio = { ctx: null, buf: {}, loops: {} }; const LONG = { fire: 2.4 }; let live = 0;
+A.start = () => { // call from a tap or click
+  if (A.ctx) { if (A.ctx.state === 'suspended') A.ctx.resume().catch(() => { }); return; } const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { A.ctx = new C(); } catch (e) { return; } A.out = A.ctx.createGain(); A.out.gain.value = OZ.set.sound; const cp = A.ctx.createDynamicsCompressor(); A.out.connect(cp); cp.connect(A.ctx.destination); A.mus = A.ctx.createGain(); A.mus.gain.value = OZ.set.music; A.mus.connect(cp);
+  for (const n of NAMES) fetch('assets/sfx/' + n + '.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(b => new Promise((ok, no) => A.ctx.decodeAudioData(b, ok, no))).then(b => { A.buf[n] = b; }).catch(() => { });
+};
+A.volume = () => { if (A.ctx) { A.out.gain.value = OZ.set.sound; A.mus.gain.value = OZ.set.music; } };
+function shot(n, vol, rate, pan) { const b = A.buf[n]; if (!b || !A.ctx || A.ctx.state !== 'running' || live > 22) return; const s = A.ctx.createBufferSource(), g = A.ctx.createGain(); s.buffer = b; s.playbackRate.value = rate || 1; g.gain.value = vol; s.connect(g); let o = g; if (pan && A.ctx.createStereoPanner) { const p = A.ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); o = p; } o.connect(A.out); const t = A.ctx.currentTime; if (LONG[n]) { g.gain.setValueAtTime(vol, t + LONG[n] - .6); g.gain.linearRampToValueAtTime(0, t + LONG[n]); s.start(); s.stop(t + LONG[n]); } else s.start(); live++; s.onended = () => { live--; }; }
+A.play = (n, vol, rate) => shot(n, vol === undefined ? 1 : vol, rate);
+A.at = (n, x, z, vol) => { const P = OZ.player, d = OZ.dist(x, z, P.x, P.z), loud = n === 'rifle' || n === 'pistol', r = loud ? 34 : 9, v = vol * Math.min(1, r / (r + d)) * (d > (loud ? 260 : 60) ? 0 : 1); if (v < .015) return; const a = OZ.angDiff(P.yaw + Math.PI, Math.atan2(x - P.x, z - P.z)); shot(n, v, OZ.rand(.92, 1.08), OZ.clamp(-Math.sin(a) * .75, -1, 1)); };
+A.loop = (n, vol, music) => { let l = A.loops[n]; if (!A.ctx || !A.buf[n]) return; if (!l) { if (vol < .01) return; const s = A.ctx.createBufferSource(), g = A.ctx.createGain(); s.buffer = A.buf[n]; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(music ? A.mus : A.out); s.start(0, music ? 0 : Math.random() * 4); l = A.loops[n] = { s, g, v: 0 }; } if (Math.abs(l.v - vol) > .004) { l.v = vol; l.g.gain.setTargetAtTime(vol, A.ctx.currentTime, music ? 1.1 : .5); } if (vol < .01 && music) { l.q = (l.q || 0) + 1; if (l.q > 300) { try { l.s.stop(); } catch (e) { } delete A.loops[n]; } } else l.q = 0; };
+A.hush = () => { for (const n in A.loops) A.loop(n, 0); };
+})();
