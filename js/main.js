@@ -79,7 +79,7 @@ G.tick = dt => { // one step of the simulation
 };
 G.draw = dt => { W.uT.value = time; sky(dt); updRain(dt); lights(); P.applyCam(cam, dt); W.updateGrass(P.x, P.z); W.cull(P.x, P.z, OZ.fogFar); W.water.visible = P.z > 120; ren.render(scene, cam); };
 let last = 0; function frame(t) {
-  requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; if (!G.running || document.hidden || OZ.freeze) return; const dt = Math.min(.05, raw); time += dt; if (G.resize) { G.resize = 0; size(); } const stop = U.open && ['pause', 'settings', 'how', 'win'].includes(U.open); if (!stop) G.tick(dt); U.frame(dt, cam); audioMix(dt); G.draw(dt);
+  requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; if (!G.running || document.hidden || OZ.freeze) return; const dt = Math.min(.05, raw); time += dt; if (G.resize) { G.resize = 0; size(); } const stop = U.open && ['pause', 'settings', 'how', 'win'].includes(U.open) || OZ.input.lost; OZ.input.watch(t); if (!stop) G.tick(dt); U.frame(dt, cam); audioMix(dt); G.draw(dt);
   if (raw < .25) { if (raw > 1 / 34) slow++; else slow = Math.max(0, slow - .5); if (raw < 1 / 52) fast++; else fast = 0; if (slow > 70 && px > .62) { px = Math.max(.62, px - .12); slow = 0; G.resize = 1; } if (fast > 900 && px < 1) { px = Math.min(1, px + .08); fast = 0; G.resize = 1; } } }
 
 // ---------- loading ----------
