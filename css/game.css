@@ -129,7 +129,7 @@ h1{font:400 clamp(84px,25vw,150px)/.85 "Protest Revolution","Barlow Condensed",s
 #acts #bReload{right:calc(106px + var(--sr));bottom:calc(68px + var(--sb))}
 #acts #bCrouch{right:calc(166px + var(--sr));bottom:calc(8px + var(--sb))}
 #acts #bLight{right:calc(166px + var(--sr));top:calc(10px + var(--st));bottom:auto;width:46px;height:46px;border-radius:8px;border-color:transparent;background:rgba(22,32,31,.62)}#acts #bLight.on{background:rgba(217,163,38,.85)}
-#panel{padding-top:calc(2px + var(--st));padding-bottom:var(--sb)}#panel header{margin-bottom:6px}#panel header button{height:44px;font-size:18px}
+#panel{padding-top:max(9px,var(--st));padding-bottom:var(--sb)}#panel header{margin-bottom:6px}#panel header button{height:44px;font-size:18px}
 .cols{gap:12px}.sec{margin:7px 0 3px}.grid{gap:3px}.sec h3{font-size:16px}
 .cols.bag{grid-template-columns:minmax(0,.88fr) minmax(0,.92fr) minmax(0,1.06fr)}.bag .insp{min-height:0;flex:1;overflow:auto;touch-action:pan-y;padding:7px 10px}.bag.has .doll,.bag.has .vrow,.bag:not(.has) .insp{display:none}.doll{grid-template-columns:52px minmax(0,1fr) 52px}.gs{width:52px;height:52px}.vrow{padding:3px 0;gap:12px}.insp p{font-size:16px;line-height:1.15;margin:4px 0}.insp dl{margin:3px 0 6px}.ihead img{width:48px;height:48px}.ihead h2{font-size:20px}.insp .btn{padding:0 12px;font-size:17px}
 .craft .g5{grid-template-columns:repeat(6,1fr)}.make{padding:8px 12px}.ihead.big img{width:72px;height:72px}.ihead.big h2{font-size:22px}.ihead.big p{font-size:16px;line-height:1.15}.needs{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:4px}.need{padding:3px 2px}.need img{width:36px;height:36px}
@@ -156,3 +156,5 @@ body:not(.touch) #pad{cursor:default}
 .ihead .x{flex:none}.ihead>div{min-width:0}
 @media (max-height:480px) and (max-width:740px){.setr:has(.seg){grid-template-columns:minmax(70px,.5fr) minmax(0,1.5fr)}.seg button{min-width:44px;font-size:15px;padding:0 2px}}
 @media (orientation:portrait) and (max-width:480px){.setr:has(.seg){grid-template-columns:minmax(80px,.55fr) minmax(0,1.4fr)}.seg button{min-width:44px}}
+
+#panel header button,#keys button{position:relative}#panel header button:after,#keys button:after{content:"";position:absolute;inset:-14px -1px -7px}#keys button:after{inset:-12px -3px -8px}
