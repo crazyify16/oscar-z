@@ -83,6 +83,14 @@ W.slope = (x, z) => { const a = W.height(x + 2, z) - W.height(x - 2, z), b = W.h
 W.roadAt = (x, z) => { const gx = clamp((x + HALF) / 3, 0, RN - 1.001), gz = clamp((z + HALF) / 3, 0, RN - 1.001), i = gx | 0, j = gz | 0, u = gx - i, v = gz - j, k = j * RN + i, D = W.roadD; return (D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + RN] * (1 - u) + D[k + RN + 1] * u) * v; };
 W.placeAt = (x, z, pad) => { for (const p of W.places) if (OZ.dist(x, z, p.x, p.z) < p.r + (pad || 0)) return p; return null; };
 
+// ---------- stacked texture: all small surfaces in one, so that a block of town is one draw ----------
+function stackTextures(tex, names) {
+  const N = 256, n = names.length + 9, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(N * N * 4 * n); W.layers = { tone: { plain: 1, front: 1.3 } }; let at = 0;
+  const put = draw => { g.setTransform(1, 0, 0, -1, 0, N); draw(); data.set(g.getImageData(0, 0, N, N).data, N * N * 4 * at++); };
+  for (const k of names) { W.layers[k] = at; W.layers.tone[k] = 1.25; put(() => g.drawImage(tex[k].image, 0, 0, N, N)); } W.layers.plain = at; put(() => { g.fillStyle = '#fff'; g.fillRect(0, 0, N, N); }); W.layers.front = at; for (let i = 0; i < 8; i++) put(() => g.drawImage(tex.fronts.image, i % 4 * 256, (i >> 2) * 256, 256, 256, 0, 0, N, N));
+  const t = new T.DataArrayTexture(data, N, N, n); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  const m = new T.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = s => { s.uniforms.stackT = { value: t }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float layer; varying vec2 vSt; flat varying float vLay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSt = uv; vLay = layer;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nprecision highp sampler2DArray; uniform sampler2DArray stackT; varying vec2 vSt; flat varying float vLay;').replace('#include <map_fragment>', 'diffuseColor *= texture(stackT, vec3(vSt, floor(vLay + .5)));'); }; return m;
+}
 // ---------- colliders ----------
 const HC = 10, HN = 122, grid = Array.from({ length: HN * HN }, () => []), cell = v => clamp(Math.floor((v + 610) / HC), 0, HN - 1);
 W.addBoxCol = (x0, y0, z0, x1, y1, z1, extra) => { const c = Object.assign({ b: 1, x0, y0, z0, x1, y1, z1, on: true, q: 0 }, extra); for (let j = cell(z0 - .6); j <= cell(z1 + .6); j++) for (let i = cell(x0 - .6); i <= cell(x1 + .6); i++) grid[j * HN + i].push(c); return c; };
@@ -141,9 +149,15 @@ class Builder {
   bucket(m) { return this.b[m] || (this.b[m] = { p: [], n: [], u: [], c: [] }); }
   quad(m, v, n, uv, col) { const b = this.bucket(m); for (const i of [0, 1, 2, 0, 2, 3]) { b.p.push(...v[i]); b.n.push(...n); b.u.push(...uv[i]); b.c.push(...col); } }
   tri(m, v, n, uv, col) { const b = this.bucket(m); for (const i of [0, 1, 2]) { b.p.push(...v[i]); b.n.push(...n); b.u.push(...uv[i]); b.c.push(...col); } }
-  finish(group) { for (const m in this.b) { const b = this.b[m], g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.c, 3)); g.computeBoundingSphere(); const me = new T.Mesh(g, W.mats[m]); me.castShadow = true; me.receiveShadow = true; group.add(me); } }
+  // every surface that lives in the stacked texture is drawn as one mesh
+  finish(group) {
+    const k = W.layers, one = { p: [], n: [], u: [], c: [], l: [] }, add = (a, b) => { for (let i = 0; i < b.length; i++) a.push(b[i]); };
+    if (k) for (const m in this.b) { const L = k[m]; if (L === undefined) continue; const b = this.b[m], n = b.p.length / 3, t = k.tone[m]; add(one.p, b.p); add(one.n, b.n); for (const c of b.c) one.c.push(c * t); if (m === 'front') for (let i = 0; i < n; i += 3) { const mu = (b.u[i * 2] + b.u[i * 2 + 2] + b.u[i * 2 + 4]) / 3, mv = (b.u[i * 2 + 1] + b.u[i * 2 + 3] + b.u[i * 2 + 5]) / 3, cu = Math.floor(mu * 4), cv = Math.floor(mv * 2); for (let j = i; j < i + 3; j++) { one.u.push(b.u[j * 2] * 4 - cu, b.u[j * 2 + 1] * 2 - cv); one.l.push(L + cu + (1 - cv) * 4); } } else { add(one.u, b.u); for (let i = 0; i < n; i++) one.l.push(L); } delete this.b[m]; }
+    if (one.p.length) this.b.stack = one;
+    for (const m in this.b) { const b = this.b[m], g = new T.BufferGeometry(); if (b.l) g.setAttribute('layer', new T.Float32BufferAttribute(b.l, 1)); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.c, 3)); g.computeBoundingSphere(); const me = new T.Mesh(g, W.mats[m]); me.castShadow = true; me.receiveShadow = true; group.add(me); }
+  }
 }
-const TS = { siding: 3, roof: 3, floor: 2.4, plain: 1 };
+const TS = { siding: 3, roof: 3, floor: 2.4, plain: 1, brick: 1.6, asphalt: 5, paving: 2.6, plaster: 4, rust: 2, metal: 2, planks: 1.8, wallpaper: 1.7, tile: 1, front: 1, leaf: 1 };
 const lin = hex => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
 // Meshy models: collected while building, then drawn as one batch per kind and area
 const slots = {}; let area = 'x', ghost = false;
@@ -162,16 +176,16 @@ const FACES = [['x', 1], ['x', -1], ['y', 1], ['y', -1], ['z', 1], ['z', -1]];
 let B; // current builder
 // box in local space. o: {solid, shade:{'x1':k}, skip:'y-1'}
 function box(f, m, lx, ly, lz, sx, sy, sz, hex, o) {
-  o = o || {}; const hx = sx / 2, hy = sy / 2, hz = sz / 2, col = lin(hex), k = TS[m], yy = f.y + ly;
+  o = o || {}; const hx = sx / 2, hy = sy / 2, hz = sz / 2, col = lin(hex), yy = f.y + ly, BB = B.at ? B.at(f.x, f.z) : B;
   if (!ghost) for (const [a, s] of FACES) {
     const key = a + s; if (o.skip && o.skip.includes(key)) continue; if (key === 'y-1' && !o.under) continue;
-    let v, n, uv;
+    let v, n, uv; const fm = o.mats && o.mats[key] || m, k = TS[fm];
     if (a === 'x') { v = [[s * hx, -hy, s * hz], [s * hx, -hy, -s * hz], [s * hx, hy, -s * hz], [s * hx, hy, s * hz]]; n = [s, 0, 0]; uv = v.map(q => [(lz + q[2]) / k, (ly + q[1]) / k]); }
     else if (a === 'z') { v = [[-s * hx, -hy, s * hz], [s * hx, -hy, s * hz], [s * hx, hy, s * hz], [-s * hx, hy, s * hz]]; n = [0, 0, s]; uv = v.map(q => [(lx + q[0]) / k, (ly + q[1]) / k]); }
     else { v = [[-hx, s * hy, s * hz], [hx, s * hy, s * hz], [hx, s * hy, -s * hz], [-hx, s * hy, -s * hz]]; n = [0, s, 0]; uv = v.map(q => [(lx + q[0]) / k, (lz + q[2]) / k]); }
     const sh = o.shade && o.shade[key] !== undefined ? o.shade[key] : 1;
     const wv = v.map(q => { const w = f.p(lx + q[0], lz + q[2]); return [w[0], yy + q[1], w[1]]; }), wn = f.n(n[0], n[2]);
-    B.quad(m, wv, [wn[0], n[1], wn[1]], uv, col.map(c => c * sh));
+    BB.quad(fm, wv, [wn[0], n[1], wn[1]], uv, fm === m ? col.map(c => c * sh) : [sh, sh, sh]);
   }
   if (o.solid !== false) { const a = f.p(lx - hx, lz - hz), b = f.p(lx + hx, lz + hz); return W.addBoxCol(Math.min(a[0], b[0]), yy - hy, Math.min(a[1], b[1]), Math.max(a[0], b[0]), yy + hy, Math.max(a[1], b[1])); }
 }
@@ -179,7 +193,7 @@ const IN = .5; // interior faces are darker
 // wall along local axis from a to b with openings [{at,w,y0,y1,door}]
 function wall(f, m, axis, fixed, a, b, y0, h, ops, hex, inDir, th) {
   th = th || .2; ops = (ops || []).slice().sort((p, q) => p.at - q.at);
-  const put = (s, e, yb, yt) => { if (e - s < .02 || yt - yb < .02) return; const c = (s + e) / 2, L = e - s, sh = {}, k = axis === 'x' ? 'z' : 'x'; if (inDir === 0) { sh[k + '1'] = IN; sh[k + '-1'] = IN; } else sh[k + inDir] = IN; if (axis === 'x') box(f, m, c, (yb + yt) / 2, fixed, L, yt - yb, th, hex, { shade: sh, under: yb > 1 }); else box(f, m, fixed, (yb + yt) / 2, c, th, yt - yb, L, hex, { shade: sh, under: yb > 1 }); };
+  const put = (s, e, yb, yt) => { if (e - s < .02 || yt - yb < .02) return; const c = (s + e) / 2, L = e - s, sh = {}, k = axis === 'x' ? 'z' : 'x', mats = f.inner ? inDir === 0 ? { [k + '1']: f.inner, [k + '-1']: f.inner } : { [k + inDir]: f.inner } : null; if (inDir === 0) { sh[k + '1'] = IN; sh[k + '-1'] = IN; } else sh[k + inDir] = IN; if (axis === 'x') box(f, m, c, (yb + yt) / 2, fixed, L, yt - yb, th, hex, { shade: sh, under: yb > 1, mats }); else box(f, m, fixed, (yb + yt) / 2, c, th, yt - yb, L, hex, { shade: sh, under: yb > 1, mats }); };
   let cur = a;
   for (const o of ops) {
     const s = o.at - o.w / 2, e = o.at + o.w / 2; put(cur, s, y0, y0 + h); put(s, e, y0, y0 + o.y0); put(s, e, y0 + o.y1, y0 + h); cur = e;
@@ -211,7 +225,7 @@ function sofa(f, x, z, rot, hex) { const s = rot ? -1 : 1; box(f, 'plain', x, .2
 function crateBox(f, x, z, s, cat, hex, y0) { y0 = y0 || 0; ghost = prop(f, 'crate', x, y0, z, 0, s * .96); box(f, 'plain', x, y0 + s / 2, z, s, s, s, hex || WD); box(f, 'plain', x, y0 + s * .12, z, s + .04, s * .12, s + .04, WD2, { solid: false }); box(f, 'plain', x, y0 + s * .88, z, s + .04, s * .12, s + .04, WD2, { solid: false }); ghost = false; if (cat) loot(f, x, y0 + s + .01, z, cat, .7); }
 
 // ---------- buildings ----------
-function slabAndCeil(f, w, d, h, o) { o = o || {}; box(f, 'floor', 0, -.35, 0, w, 1, d, 0xb0a090, { shade: { y1: 1.5 } }); if (!o.noCeil) box(f, 'plain', 0, h + .06, 0, w, .12, d, 0x4f4a40, { under: true, skip: ['x1', 'x-1', 'z1', 'z-1'], shade: { 'y-1': .8 } }); }
+function slabAndCeil(f, w, d, h, o) { o = o || {}; box(f, o.floor || 'floor', 0, -.35, 0, w, 1, d, o.floor ? 0xc8c0b0 : 0xb0a090, { shade: { y1: o.floor ? 1 : 1.5 } }); if (!o.noCeil) box(f, 'plain', 0, h + .06, 0, w, .12, d, 0x4f4a40, { under: true, skip: ['x1', 'x-1', 'z1', 'z-1'], mats: { 'y-1': 'plaster' }, shade: { 'y-1': 1.1 } }); }
 function gable(f, w, d, h, rise, sideHex, roofHex, m, over) {
   over = over === undefined ? .45 : over; const col = lin(roofHex), L = w / 2 + over, D = d / 2 + over, y0 = h - rise * over / (d / 2), y1 = h + rise, sl = Math.hypot(D, y1 - y0);
   for (const s of [1, -1]) {
@@ -226,21 +240,22 @@ const baseY = (x, z, w, d) => { let m = -1e9; for (const a of [-1, 0, 1]) for (c
 function start(x, z, w, d, rot) { const s = rot & 1, y = baseY(x, z, s ? d : w, s ? w : d) + .02, f = frame(x, z, y, rot); f.opens = []; const hw = (s ? d : w) / 2, hd = (s ? w : d) / 2; W.buildings.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, y, h: 3, opens: f.opens }); return f; }
 const DOOR = (at, hex) => ({ at, w: 1.15, y0: 0, y1: 2.15, door: hex || 0x5a4030 }), WIN = at => ({ at, w: 1.1, y0: .95, y1: 2 }), GAP = at => ({ at, w: 1.2, y0: 0, y1: 2.15 });
 const H0 = .15;
-function house(x, z, rot, hex, roofHex, r, big) {
-  const w = big ? 11 : 8.4, d = big ? 8 : 7, h = 2.7, f = start(x, z, w, d, rot); slabAndCeil(f, w, d, h + H0); const dx = r() < .5 ? -1 : 1;
-  wall(f, 'siding', 'x', d / 2, -w / 2, w / 2, H0, h, [DOOR(dx * w * .12), WIN(-w * .33), WIN(w * .35)], hex, -1);
-  wall(f, 'siding', 'x', -d / 2, -w / 2, w / 2, H0, h, big ? [WIN(-w * .3), DOOR(w * .1, 0x4a5258), WIN(w * .36)] : [WIN(-w * .25), WIN(w * .28)], hex, 1);
-  wall(f, 'siding', 'z', -w / 2, -d / 2, d / 2, H0, h, [WIN(d * .2)], hex, 1); wall(f, 'siding', 'z', w / 2, -d / 2, d / 2, H0, h, [WIN(-d * .2)], hex, -1);
-  wall(f, 'siding', 'z', -dx * w * .08, -d / 2, d / 2, H0, h, [GAP(r() < .5 ? -d * .1 : d * .05)], 0xc9c2ae, 0, .14);
-  gable(f, w, d, h + H0, 2, hex, roofHex);
+function house(x, z, rot, hex, roofHex, r, big, m) {
+  m = m || 'siding';
+  const w = big ? 11 : 8.4, d = big ? 8 : 7, h = 2.7, f = start(x, z, w, d, rot); f.inner = 'wallpaper'; slabAndCeil(f, w, d, h + H0); const dx = r() < .5 ? -1 : 1;
+  wall(f, m, 'x', d / 2, -w / 2, w / 2, H0, h, [DOOR(dx * w * .12), WIN(-w * .33), WIN(w * .35)], hex, -1);
+  wall(f, m, 'x', -d / 2, -w / 2, w / 2, H0, h, big ? [WIN(-w * .3), DOOR(w * .1, 0x4a5258), WIN(w * .36)] : [WIN(-w * .25), WIN(w * .28)], hex, 1);
+  wall(f, m, 'z', -w / 2, -d / 2, d / 2, H0, h, [WIN(d * .2)], hex, 1); wall(f, m, 'z', w / 2, -d / 2, d / 2, H0, h, [WIN(-d * .2)], hex, -1);
+  wall(f, m, 'z', -dx * w * .08, -d / 2, d / 2, H0, h, [GAP(r() < .5 ? -d * .1 : d * .05)], 0xc9c2ae, 0, .14);
+  gable(f, w, d, h + H0, 2, hex, roofHex, m);
   box(f, 'plain', dx * w * .12, .02, d / 2 + .6, 1.7, .16, 1, 0x8d8a80);
   const g = frame(x, z, f.y + H0, rot);
   bed(g, -dx * (w / 2 - .8), -d / 2 + 1.25, false, OZ.pick([0x8a4a3c, 0x4d6a78, 0x6f7a4c], r)); shelf(g, -dx * (w / 2 - .4), d * .22, false, 'house');
   counter(g, dx * (w * .28), -d / 2 + .5, 2.2, .65, 'kitchen'); table(g, dx * w * .28, d * .12, 1.5, .9, 'kitchen');
   if (big) { sofa(g, dx * w * .3, d / 2 - .8, 1, 0x5e5a4a); shelf(g, -dx * w * .2, -d / 2 + .36, true, r() < .3 ? 'med' : 'house', 1.4); }
   prop(g, 'wallshelf', dx * (w * .28), 1.45, -d / 2 + .37, 0, .95); { const t = r(); if (t < .45) prop(g, 'radio', dx * w * .28 + .5, .79, d * .12 + .15, -.4 + t); }
-  if (r() < .5) box(f, 'plain', -w * .28, h + 2.2, -d * .18, .7, 2.2, .7, 0x7a4a3a, { solid: false });
-  return f;
+  if (r() < .5) { box(f, 'brick', -w * .28, h + 2.2, -d * .18, .7, 2.2, .7, 0xffffff, { solid: false }); box(f, 'plain', -w * .28, h + 3.3, -d * .18, .86, .14, .86, 0x8d8a80, { solid: false, under: true }); }
+  (W.homes || (W.homes = [])).push({ f, x, z, rot, w, d, h: h + H0, dx, big, area }); return f;
 }
 function cabin(x, z, rot, cat, r) {
   const w = 6.4, d = 5.4, h = 2.4, f = start(x, z, w, d, rot), hex = 0x9a7a55; slabAndCeil(f, w, d, h + H0);
@@ -249,7 +264,7 @@ function cabin(x, z, rot, cat, r) {
   const g = frame(x, z, f.y + H0, rot); bed(g, -w / 2 + .75, -d / 2 + 1.3, false, 0x8a4a3c); table(g, w / 2 - 1, -.9, 1, 1.5, cat); shelf(g, w / 2 - .42, 1.6, false, cat, 1.3); crateBox(g, -w / 2 + .6, 1.7, .7, 'garage'); return f;
 }
 function store(x, z, rot, hex, cat, r, name) {
-  const w = 13, d = 9.5, h = 3.2, f = start(x, z, w, d, rot); slabAndCeil(f, w, d, h + H0); const big = a => ({ at: a, w: 2.6, y0: .7, y1: 2.5, open: 1 });
+  const w = 13, d = 9.5, h = 3.2, f = start(x, z, w, d, rot); f.inner = 'plaster'; slabAndCeil(f, w, d, h + H0, { floor: 'tile' }); (W.shops || (W.shops = [])).push({ f, x, z, rot, w, d, h: h + H0, area }); const big = a => ({ at: a, w: 2.6, y0: .7, y1: 2.5, open: 1 });
   wall(f, 'siding', 'x', d / 2, -w / 2, w / 2, H0, h, [big(-4), { at: 0, w: 1.5, y0: 0, y1: 2.3, door: 0x6f8288 }, big(4)], hex, -1); wall(f, 'siding', 'x', -d / 2, -w / 2, w / 2, H0, h, [DOOR(4.5, 0x4a5258)], hex, 1);
   wall(f, 'siding', 'z', -w / 2, -d / 2, d / 2, H0, h, [], hex, 1); wall(f, 'siding', 'z', w / 2, -d / 2, d / 2, H0, h, [WIN(-1)], hex, -1);
   box(f, 'plain', 0, h + .55, 0, w + .3, .7, d + .3, 0x5c5850, { under: true }); box(f, 'plain', 0, h - .25, d / 2 + .75, w * .8, .14, 1.5, 0x8a3a2c, { under: true, solid: false }); box(f, 'plain', 0, h + .55, d / 2 + .2, 5, .8, .14, 0xd9a326, { solid: false }); { const q = f.p(0, d / 2 + .3); (W.shopSigns || (W.shopSigns = [])).push([q[0], f.y + h + .55 - .36, q[1], rot * Math.PI / 2, name || 'General store', 4.6, .72, 0]); }
@@ -288,8 +303,8 @@ function buildPlaces(scene, r) {
     const f = frame(74, 498, 0, 0); box(f, 'siding', 0, 1, 0, 5, 14, 5, 0xd8d2c2, {}); box(f, 'plain', 0, 6.3, 2.52, 1.2, 1.8, .06, 0x1c2220, { solid: false }); box(f, 'plain', -2.52, 6.3, 0, .06, 1.8, 1.2, 0x1c2220, { solid: false }); const c = lin(0x5f6a68); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + .785, b = a + Math.PI / 2, R = 4; const v = [[74 + Math.sin(a) * R, 8, 498 + Math.cos(a) * R], [74 + Math.sin(b) * R, 8, 498 + Math.cos(b) * R], [74, 17, 498]], m = (a + b) / 2; B.tri('roof', v, [Math.sin(m) * .95, .3, Math.cos(m) * .95], [[0, 0], [1.6, 0], [.8, 3]], c); } box(f, 'plain', 0, 18, 0, .14, 2.4, .14, 0x4a4640, { solid: false }); box(f, 'plain', 0, 18.4, 0, 1.1, .14, .14, 0x4a4640, { solid: false }); const g = frame(74, 484, 0, 0); gable(g, 8, 16, -1.4, 3.6, 0xd8d2c2, 0x5f6a68); } end('pier');
   // Stillwater
   [x, z] = begin('town'); const C = [0xc9b48c, 0x8fa3a0, 0xb56a4c, 0xd8d2c2, 0x7f8f6c, 0xb8a27a, 0x9a8f9c, 0xc48a4a], Rf = [0xffffff, 0x9aa0a0, 0xd0b0a0];
-  [[-52, -28, 1, 0], [-52, 2, 1, 1], [-46, 34, 2, 0], [-18, 52, 2, 1], [18, 34, 3, 0], [50, 40, 2, 1], [58, -20, 3, 0], [36, -44, 0, 0], [8, -56, 0, 1], [-24, -48, 0, 0]].forEach((h, i) => house(x + h[0], z + h[1], h[2], C[i % 8], Rf[i % 3], r, h[3]));
-  store(x + 30, z - 8 - 9, 0, 0xd0c4a8, 'store', r); store(x - 26, z - 12, 1, 0xb9c4c2, 'med', r, 'Clinic'); barn(x + 60, z + 12, 1, 0x8a4a3a, 0xb0b0a8, 'garage', r, 11, 8, 3.6); well(x - 4, z + 20); drums([[x + 70, z + 9], [x + 70.8, z + 10.1], [x + 21, z - 25]]); { const f = frame(x + 2, z + 14, W.height(x + 2, z + 14), 0); for (const s of [-3, 5]) { box(f, 'plain', s, .42, 0, 1.6, .08, .45, WD); box(f, 'plain', s, .2, 0, 1.2, .4, .3, WD2, { solid: false }); } }
+  [[-52, -28, 1, 0], [-52, 2, 1, 1], [-46, 34, 2, 0], [-18, 52, 2, 1], [18, 34, 3, 0], [50, 40, 2, 1], [58, -20, 3, 0], [36, -44, 0, 0], [8, -56, 0, 1], [-24, -48, 0, 0]].forEach((h, i) => house(x + h[0], z + h[1], h[2], [C[i % 8], 0xffffff, 0xe8d8b8][[0, 1, 0, 2, 0, 1, 0, 0, 2, 1][i]], Rf[i % 3], r, h[3], ['siding', 'plaster', 'plaster'][[0, 1, 0, 2, 0, 1, 0, 0, 2, 1][i]]));
+  store(x + 30, z - 8 - 9, 0, 0xd0c4a8, 'store', r); store(x - 15, z - 23, 1, 0xb9c4c2, 'med', r, 'Clinic'); barn(x + 60, z + 20, 1, 0x8a4a3a, 0xb0b0a8, 'garage', r, 11, 8, 3.6); well(x - 4, z + 20); drums([[x + 70, z + 17], [x + 70.8, z + 18.1], [x + 21, z - 25]]); { const f = frame(x + 2, z + 14, W.height(x + 2, z + 14), 0); for (const s of [-3, 5]) { box(f, 'plain', s, .42, 0, 1.6, .08, .45, WD); box(f, 'plain', s, .2, 0, 1.2, .4, .3, WD2, { solid: false }); } }
   fence([[x - 62, z - 38], [x - 62, z + 12], [x - 44, z + 12]], 0xc9c2ae, 1); fence([[x + 42, z + 50], [x + 62, z + 50], [x + 62, z + 28]], 0xc9c2ae, 1); fence([[x - 34, z - 58], [x - 6, z - 68]], 0xc9c2ae, 1); end('town');
   // Harlan's Mill
   [x, z] = begin('mill'); barn(x - 8, z - 10, 0, 0x8f9a98, 0x9aa0a0, 'garage', r, 24, 14, 5.4); barn(x + 6, z + 24, 2, 0x8a4a3a, 0xffffff, 'garage', r); house(x + 32, z - 14, 3, 0xc9b48c, 0xffffff, r, 0);
@@ -362,7 +377,8 @@ function buildTrees(scene, tex, r) {
     addTree(x, z, .72 + r() * .62, bins, BK, r);
   }
   const o = W.orchard; for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) W.appleSpots = (W.appleSpots || []).concat([[o.x + i * 7.5, o.z + j * 8]]);
-  for (const k in bins) { const l = bins[k], m = new T.InstancedMesh(geo, mat, l.length); l.forEach((t, i) => { t.m = m; t.i = i; M4.compose(V1.set(t.x, t.y - .25, t.z), Q.setFromAxisAngle(UP, t.a), V2.set(t.s, t.s, t.s)); m.setMatrixAt(i, M4); COL.setHSL(.22 + r() * .08, .12, .62 + r() * .3); m.setColorAt(i, COL); }); m.computeBoundingSphere(); m.castShadow = true; scene.add(m); const [a, b] = k.split(',').map(Number); W.chunks.push({ g: m, x: (a + .5) * BK, z: (b + .5) * BK, r: 72 }); }
+  W.plant = (list, r) => { const b = {}; for (const q of list) addTree(q[0], q[1], q[2], b, BK, r); stand(b, r); };
+  const stand = (bins, r) => { for (const k in bins) { const l = bins[k], m = new T.InstancedMesh(geo, mat, l.length); l.forEach((t, i) => { t.m = m; t.i = i; M4.compose(V1.set(t.x, t.y - .25, t.z), Q.setFromAxisAngle(UP, t.a), V2.set(t.s, t.s, t.s)); m.setMatrixAt(i, M4); COL.setHSL(.22 + r() * .08, .12, .62 + r() * .3); m.setColorAt(i, COL); }); m.computeBoundingSphere(); m.castShadow = true; scene.add(m); const [a, b] = k.split(',').map(Number); W.chunks.push({ g: m, x: (a + .5) * BK, z: (b + .5) * BK, r: 72 }); } }; stand(bins, r);
   // apple trees: round crowns on trunks
   const ag = OZ.mergeParts([['c', [.12, .2, 2, 6], [0, 1, 0], 0, 0x5d4530], ['s', [1.5, 1], [0, 2.9, 0], 0, 0x57702e], ['s', [1.1, 1], [.8, 2.5, .4], 0, 0x4c6428], ['s', [1, 1], [-.7, 2.6, -.5], 0, 0x627c36], ['s', [.09, 0], [.9, 2, 1.2], 0, 0xa8322a], ['s', [.09, 0], [-1, 2.1, .9], 0, 0xa8322a], ['s', [.09, 0], [.2, 2, -1.4], 0, 0xa8322a]]), am = new T.InstancedMesh(ag, OZ.itemMat, W.appleSpots.length); W.appleSpots.forEach((q, i) => { const y = W.height(q[0], q[1]); M4.compose(V1.set(q[0], y - .1, q[1]), Q.setFromAxisAngle(UP, i * 2.1), V2.setScalar(.85 + (i % 4) * .12)); am.setMatrixAt(i, M4); W.addCyl(q[0], q[1], .24, y - 1, y + 3); if (i % 2 === 0) W.loot.push({ x: q[0] + 1, y: y + .02, z: q[1] + .8, cat: 'farm', only: 'apple', chance: .8, item: null, t: 0 }); }); am.computeBoundingSphere(); am.castShadow = true; scene.add(am); W.chunks.push({ g: am, x: o.x, z: o.z, r: 30 });
 }
@@ -386,8 +402,12 @@ W.updateGrass = (x, z) => {
 };
 W.inBuilding = (x, z, pad) => { pad = pad || 0; for (const b of W.buildings) if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) return b; return null; };
 
-function buildDoors(scene) { const g = OZ.mergeParts([['b', [1, 1, .07], [.5, .5, 0], 0, 0xffffff], ['b', [.34, .36, .085], [.27, .7, 0], 0, 0xc4bfb4], ['b', [.34, .36, .085], [.73, .7, 0], 0, 0xc4bfb4], ['b', [.34, .32, .085], [.27, .28, 0], 0, 0xc4bfb4], ['b', [.34, .32, .085], [.73, .28, 0], 0, 0xc4bfb4], ['s', [.035, 0], [.92, .48, .06], 0, 0xd9b04a], ['s', [.035, 0], [.92, .48, -.06], 0, 0xd9b04a]]); const mats = {}; for (const d of W.doors) { const m = new T.Mesh(g, mats[d.hex] || (mats[d.hex] = new T.MeshLambertMaterial({ vertexColors: true, color: d.hex }))); m.scale.set(d.w, d.h, 1); const a = d.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a); d.base = a; m.position.set(d.x - c * d.w / 2, d.y, d.z + s * d.w / 2); m.rotation.y = a; d.mesh = m; scene.add(m); } }
-W.updateDoors = (dt, x, z) => { for (const d of W.doors) { if (d.broken) continue; const t = d.open ? 1 : 0; if (d.a !== t) { d.a = OZ.clamp(d.a + (t - d.a > 0 ? dt : -dt) * 4, 0, 1); d.mesh.rotation.y = d.base + d.a * 1.75; } d.mesh.visible = OZ.dist(x, z, d.x, d.z) < 130; } };
+function buildDoors(scene) { const g = new T.BoxGeometry(1, 1, .07).translate(.5, .5, 0), u = g.attributes.uv; for (let i = 0; i < 24; i++) u.setXY(i, i < 16 ? .004 : .004 + u.getX(i) * .242, i < 16 ? .6 : .504 + u.getY(i) * .492); const mats = {}, tint = hex => { const c = new T.Color(hex), k = 1.5 / Math.max(c.r, c.g, c.b); return c.multiplyScalar(k).lerp(new T.Color(1.25, 1.25, 1.25), .35); }; for (const d of W.doors) { const m = new T.Mesh(g, mats[d.hex] || (mats[d.hex] = new T.MeshLambertMaterial({ map: W.frontTex, color: tint(d.hex) }))); m.scale.set(d.w, d.h, 1); const a = d.rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a); d.base = a; m.position.set(d.x - c * d.w / 2, d.y, d.z + s * d.w / 2); m.rotation.y = a; d.mesh = m; scene.add(m); } }
+W.updateDoors = (dt, x, z) => { for (const d of W.doors) { if (d.broken) continue; const t = d.open ? 1 : 0; if (d.a !== t) { d.a = OZ.clamp(d.a + (t - d.a > 0 ? dt : -dt) * 4, 0, 1); d.mesh.rotation.y = d.base + d.a * 1.75; } d.mesh.visible = OZ.dist(x, z, d.x, d.z) < 80; } };
+
+// is there anything solid within rad of this spot?
+W.blocked = (x, z, rad) => { for (let j = cell(z - rad); j <= cell(z + rad); j++) for (let i = cell(x - rad); i <= cell(x + rad); i++) for (const c of grid[j * HN + i]) { if (!c.on) continue; if (c.b) { const dx = Math.max(c.x0 - x, 0, x - c.x1), dz = Math.max(c.z0 - z, 0, z - c.z1); if (dx * dx + dz * dz < rad * rad) return true; } else if (OZ.dist(x, z, c.x, c.z) < c.r + rad) return true; } return false; };
+W.kit = { Builder, box, frame, wall, gable, loot, shelf, table, counter, bed, sofa, crateBox, start, slabAndCeil, put, prop, drums, barrier, sandbags, campRing, DOOR, WIN, GAP, H0, lin, noise, hash, ROADS, WD, WD2, use: b => { const o = B; B = b; return o; }, cur: () => B, area: a => { area = a; } };
 
 // ---------- water and sky ----------
 function buildWater(scene) {
@@ -421,12 +441,17 @@ function boards(scene) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.setAttribute('normal', new T.Float32BufferAttribute(no, 3)); const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; scene.add(new T.Mesh(g, new T.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false })));
 }
 W.build = (scene, tex) => {
-  const r = OZ.rng(90210); W.uT = { value: 0 }; for (const k of ['siding', 'roof', 'floor']) tex[k].wrapS = tex[k].wrapT = T.RepeatWrapping;
+  const r = OZ.rng(90210); W.uT = { value: 0 }; W.frontTex = tex.fronts; const SURF = ['brick', 'asphalt', 'paving', 'plaster', 'rust', 'metal', 'planks', 'wallpaper', 'tile']; for (const k of ['siding', 'roof', 'floor', ...SURF]) tex[k].wrapS = tex[k].wrapT = T.RepeatWrapping;
   W.mats = { siding: new T.MeshLambertMaterial({ map: tex.siding, vertexColors: true }), roof: new T.MeshLambertMaterial({ map: tex.roof, vertexColors: true }), floor: new T.MeshLambertMaterial({ map: tex.floor, vertexColors: true }), plain: new T.MeshLambertMaterial({ vertexColors: true }) };
+  for (const k of SURF) { W.mats[k] = new T.MeshLambertMaterial({ map: tex[k], vertexColors: true }); W.mats[k].color.setScalar(1.25); } W.mats.front = new T.MeshLambertMaterial({ map: tex.fronts, vertexColors: true }); W.mats.front.color.setScalar(1.3); W.mats.leaf = new T.MeshLambertMaterial({ map: tex.tuft, vertexColors: true, alphaTest: .35 }); W.mats.leaf.color.setScalar(1.2);
+  W.mats.stack = stackTextures(tex, SURF);
   W.mats.siding.color.setScalar(1.9); W.mats.roof.color.setScalar(1.8); W.mats.floor.color.setScalar(1.9);
-  buildHeights(); buildTerrain(scene, tex); buildPlaces(scene, r); buildDoors(scene); buildTrees(scene, tex, r); buildRocks(scene, r); buildGrass(scene, tex); buildWater(scene); buildSky(scene); buildTrucks(scene, r); dress(scene); boards(scene);
+  buildHeights(); buildTerrain(scene, tex); buildPlaces(scene, r); buildTrees(scene, tex, r); buildRocks(scene, r); buildGrass(scene, tex); buildWater(scene); buildSky(scene); buildTrucks(scene, r);
+  // the towns are dressed last, and their loot goes to the end of the list, so that saved games still match
+  const keep = W.loot; W.loot = []; W.buildTowns(scene, tex); const extra = W.loot; W.loot = keep; area = 'x'; buildDoors(scene); dress(scene); boards(scene);
   for (let i = 0; i < 230; i++) { const x = r() * 1100 - 550, z = r() * 950 - 560, y = W.height(x, z); if (y < 1 || W.roadAt(x, z) < 4 || W.placeAt(x, z, 0)) continue; W.loot.push({ x, y: y + .02, z, cat: 'wild', chance: .9, item: null, t: 0 }); }
   for (const [dx, dz, only] of [[-3, -6, 'stick'], [4, -4, 'stone'], [6, 2, 'stick'], [-6, 4, 'stone'], [9, -9, 'stick']]) { const p = W.place('pier'), x = p.x + dx, z = p.z + dz; W.loot.push({ x, y: W.height(x, z) + .02, z, cat: 'wild', only, chance: 1, item: null, t: 0 }); }
+  W.loot.push(...extra);
 };
 W.cull = (cx, cz, far) => { for (const c of W.chunks) c.g.visible = OZ.dist(cx, cz, c.x, c.z) - c.r < (c.far < far ? c.far : far); for (const t of W.trucks) t.mesh.visible = OZ.dist(cx, cz, t.x, t.z) < Math.min(far, 170); };
 // nearest shore of the lake or well for filling bottles

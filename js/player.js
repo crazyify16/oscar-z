@@ -73,18 +73,60 @@ P.hurt = (d, why, fx, fz, bleed, quiet) => {
   if (P.st.hp <= 0) { P.st.hp = 0; OZ.game.die(why); }
 };
 
-// ---------- hands ----------
-const vm = P.vm = new T.Group(), hold = new T.Group(), armR = new T.Group(), armL = new T.Group(); vm.scale.setScalar(.3); let vmId = '', vmMesh = null, tor = null; const armT = new T.Group();
-P.initView = cam => { cam.add(vm); vm.add(hold); const G = 0xaab2c0, sl = m => OZ.mergeParts([['c', [.031, .05, .9, 16], [0, -.012, .53], [1.57, 0, 0], 0xffffff, 10], ['c', [.034, .034, .035, 16], [0, -.008, .085], [1.57, 0, 0], 0x4a4a38], ['b', [.034, .05, .085], [.018 * m, -.002, .012], 0, G, 12], ['s', [.026, 1], [.008 * m, -.004, .06], 0, G, 12], ...[0, 1, 2, 3].flatMap(i => [['s', [.0125, 1], [.002 * m, .021, -.026 + i * .02], 0, G, 12, [1.9, .8, .98]], ['s', [.0125, 1], [-.021 * m, .006, -.026 + i * .02], 0, G, 12, [.8, 1.7, .98]], ['s', [.011, 1], [-.012 * m, -.016, -.026 + i * .02], 0, G, 12, [1.4, .8, 1.05]]]), ['s', [.0135, 1], [.004 * m, .024, -.05], [0, .4 * m, 0], G, 12, [1.9, .95, .95]]], true); armR.add(new T.Mesh(sl(1), OZ.itemMat)); armL.add(new T.Mesh(sl(-1), OZ.itemMat)); tor = OZ.modelMesh('torch'); if (tor) { armT.add(tor, new T.Mesh(armL.children[0].geometry, OZ.itemMat)); tor.rotation.y = Math.PI; tor.position.set(0, -.03, -.04); armT.position.set(-.27, -.24, -.42); armT.rotation.set(.3, -.2, 0); vm.add(armT); } hold.add(armR); hold.add(armL); vm.traverse(o => { o.frustumCulled = false; }); };
+// ---------- first-person arms ----------
+const vm = P.vm = new T.Group(), hold = new T.Group(); vm.scale.setScalar(.3); let vmId = '', vmMesh = null, tor = null, R = null, L = null, G0 = null; const torch = new T.Group(), V = new T.Vector3();
+P.initView = cam => {
+  cam.add(vm); vm.add(hold); P.viewCam = cam; if (OZ.makeArm) { R = OZ.makeArm(false); L = OZ.makeArm(true); } if (R) { hold.add(R.root); vm.add(R.sleeve, L.root, L.sleeve); }
+  tor = OZ.modelMesh('torch'); if (tor) { tor.position.set(0, -.031, -.05); torch.add(tor); vm.add(torch); } vm.traverse(o => { o.frustumCulled = false; o.castShadow = false; });
+};
 P.dressView = () => { vmId = ''; };
+// middle of the handle where the fist goes: looks at the part of the model between two slices along an axis
+function gripAt(mesh, ax, lo, hi) { const mn = [9, 9, 9], mx = [-9, -9, -9]; mesh.updateMatrixWorld(true); const inv = mesh.matrixWorld.clone().invert(), m = new T.Matrix4(); mesh.traverse(o => { if (!o.isMesh) return; m.multiplyMatrices(inv, o.matrixWorld); const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { V.fromBufferAttribute(p, i).applyMatrix4(m); const c = [V.x, V.y, V.z]; if (c[ax] < lo || c[ax] > hi) continue; for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], c[k]); mx[k] = Math.max(mx[k], c[k]); } } }); return mn[0] > 8 ? [0, 0, 0] : mn.map((v, k) => (v + mx[k]) / 2); }
+// where along the handle each weapon is held
+const HOLD = { axe: [.2, .32], bat: [.12, .22], nailbat: [.12, .22], crowbar: [.14, .26], spear: [-.1, .1], knife: [.02, .1], sknife: [.01, .05] };
+const LONG = { axe: 1, bat: 1, nailbat: 1, crowbar: 1 };
+const ease = t => t * t * (3 - 2 * t), mix6 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+// motion as [x, y, z, turn up, turn left, roll]: at rest, wound up, at the hit
+const MOVE = { long: [[.2, -.155, -.45, .95, .22, -.1], [.3, -.05, -.36, 1.55, -.25, -.55], [-.1, -.2, -.5, .2, 1, .75]], blade: [[.19, -.145, -.44, .75, .4, .05], [.25, -.16, -.34, .95, .1, -.3], [.0, -.12, -.62, .22, .25, .25]], spear: [[.2, -.155, -.4, .24, .08, 0], [.24, -.16, -.2, .16, .04, 0], [.07, -.13, -.72, .1, .08, 0]] };
+const cur = [0, -.5, -.4, 0, 0, 0], lp = [0, -.5, -.4, 0, 0, 0], TINT = { jacket: 0xd8b090, raincoat: 0xffd860, parka: 0x9fb4d6 }; let lyaw = 0, lpit = 0, sx = 0, sy = 0, fightT = 0, side = 1, vt = 0;
 function updateView(dt) {
-  const it = P.held(), d = it ? I[it.id] : null, id = it ? it.id : 'fists'; if (id !== vmId) { vmId = id; if (vmMesh) hold.remove(vmMesh); vmMesh = null; if (it) { vmMesh = OZ.itemMesh(it.id); vmMesh.traverse(o => { o.frustumCulled = false; o.castShadow = false; }); hold.add(vmMesh); } P.raise = 0; }
-  P.raise = Math.min(1, (P.raise || 0) + dt * 4); const gun = d && d.gun, mel = d && d.dmg && !gun, small = d && !d.dmg && it.id !== 'rod'; const a = P.aim, sw = P.swing ? Math.sin(Math.min(1, P.swing.t / P.swing.dur) * Math.PI) : 0, sk = P.swing ? P.swing.t / P.swing.dur : 0, bx = Math.sin(P.bob) * .012 * Math.min(1, P.speed / 3), by = Math.abs(Math.cos(P.bob)) * .014 * Math.min(1, P.speed / 3), run = P.sprinting ? 1 : 0; P.runK = lerp(P.runK || 0, run && !P.swing ? 1 : 0, Math.min(1, dt * 8)); P.kick = lerp(P.kick || 0, 0, Math.min(1, dt * 9)); P.relK = lerp(P.relK || 0, P.reload || P.busy ? 1 : 0, Math.min(1, dt * 7));
-  const RK = P.runK, down = (1 - P.raise) * .4 + P.relK * .16 + (P.dead ? 1 : 0);
-  if (gun) { const pi = it.id === 'pistol'; const gx = lerp(.17, 0, a), gy = lerp(-.19, pi ? -.148 : -.153, a) - down, gz = lerp(pi ? -.46 : -.42, pi ? -.42 : -.34, a) + P.kick * .07; hold.position.set(gx + bx * (1 - a), gy - by * (1 - a * .8), gz); hold.rotation.set(P.kick * .12 - RK * .3 - P.relK * .5, RK * .6 + P.relK * .3, P.relK * .4); if (vmMesh) { vmMesh.position.set(0, 0, 0); vmMesh.rotation.set(0, 0, 0); } armR.visible = armL.visible = true; if (pi) { armR.position.set(.005, .04, .04); armR.rotation.set(.42, .16, 0); armL.position.set(-.035, .025, .02); armL.rotation.set(.5, -.5, 0); } else { armR.position.set(.012, .0, .2); armR.rotation.set(.5, .22, 0); armL.position.set(-.01, .0, -.2); armL.rotation.set(.72, -.5, 0); } }
-  else if (mel || !it) { const f = !it; hold.position.set(.25 + bx - sw * .2, -.27 - by - down + sw * .1, -.5 - sw * .16); hold.rotation.set(.95 - sk * 0 - sw * 1.45, .15 + sw * .35, -.1 + sw * .5); if (it && (it.id === 'spear' || it.id === 'knife' || it.id === 'sknife')) { hold.rotation.set(.12, .1, 0); hold.position.set(.22 + bx - sw * .1, -.22 - by - down, -.45 - sw * (it.id === 'spear' ? .55 : .35)); } if (vmMesh) { vmMesh.position.set(0, -.02, it.id === 'axe' || it.id === 'bat' || it.id === 'nailbat' || it.id === 'crowbar' ? -.2 : -.02); vmMesh.rotation.set(0, 0, it.id === 'axe' ? 1.57 : 0); } armR.visible = true; armR.position.set(0, 0, 0); armR.rotation.set(f ? -.9 : -.8 + (it && /knife|spear/.test(it.id) ? .6 : 0), .15, 0); armL.visible = f; armL.position.set(-.5, 0, .02); armL.rotation.set(-.9, -.2, 0); }
-  else { hold.position.set(.17 + bx, -.22 - by - down + (P.busy ? .2 : 0), -.45 + (P.busy ? .1 : 0)); hold.rotation.set(it.id === 'rod' ? .5 : .1, 0, 0); if (vmMesh) { const big = /pack|jacket|coat|parka|vest|log|hide|stash|bedroll|spikes|campfire|stick/.test(it.id); vmMesh.scale.setScalar(it.id === 'rod' ? 1 : big ? .4 : .85); vmMesh.position.set(0, small ? .02 : 0, 0); vmMesh.rotation.set(0, .4, 0); } armR.visible = true; armR.position.set(.02, -.02, .03); armR.rotation.set(.4, .2, 0); armL.visible = false; }
-  armT.visible = !!(tor && P.lightOn && !gun && it); if (vmMesh && (gun || mel)) vmMesh.scale.setScalar(1); if (P.placing) vm.visible = false; else vm.visible = !P.dead;
+  const it = P.held(), d = it ? I[it.id] : null, id = it ? it.id : 'fists', S = P.swing, sk = S ? Math.min(1, S.t / S.dur) : 0; vt += dt;
+  if (id !== vmId) { vmId = id; if (vmMesh) hold.remove(vmMesh); vmMesh = null; G0 = null; if (it) { vmMesh = OZ.itemMesh(it.id); vmMesh.traverse(o => { o.frustumCulled = false; o.castShadow = false; }); hold.add(vmMesh); } P.raise = 0; }
+  if (P.gear.body !== P._slv) { P._slv = P.gear.body; if (OZ.sleeveTint) OZ.sleeveTint(P.gear.body && TINT[P.gear.body.id] || 0xffffff); }
+  P.raise = Math.min(1, (P.raise || 0) + dt * 4); const gun = d && d.gun, mel = d && d.dmg && !gun, a = P.aim, mv = Math.min(1, P.speed / 3), lit = !!(tor && P.lightOn && !gun), B = P.busy, kx = clamp((P.viewCam ? P.viewCam.aspect : 2) / 1.5, .5, 1);
+  P.runK = lerp(P.runK || 0, P.sprinting && !S ? 1 : 0, Math.min(1, dt * 8)); P.kick = lerp(P.kick || 0, 0, Math.min(1, dt * 9)); P.relK = lerp(P.relK || 0, P.reload ? 1 : 0, Math.min(1, dt * 7)); P.busyK = lerp(P.busyK || 0, B ? 1 : 0, Math.min(1, dt * 8));
+  const RK = P.runK, down = (1 - ease(P.raise)) * .32 + (P.dead ? 1 : 0), steady = 1 - a * .85;
+  // the arms trail a little behind the view, breathe, and rock with each step
+  sx = lerp(sx, clamp(OZ.angDiff(lyaw, P.yaw) / Math.max(dt, .005) * .012, -.05, .05), Math.min(1, dt * 9)); sy = lerp(sy, clamp((P.pitch - lpit) / Math.max(dt, .005) * .01, -.04, .04), Math.min(1, dt * 9)); lyaw = P.yaw; lpit = P.pitch;
+  const bx = (Math.sin(P.bob) * .011 * mv * (1 + RK * 1.6) + sx) * steady, by = (Math.abs(Math.cos(P.bob)) * .013 * mv * (1 + RK) - Math.sin(vt * 1.5) * .003 + sy) * steady;
+  let to, pose = 'grip', lpose = 'rest', left = null, hr = [0, 0, 0, 0, 0, 0]; // where the right hand sits on the thing it holds
+  const eat = B && /^(Eating|Drinking)/.test(B.label), bt = B ? B.t / B.dur : 0;
+  if (gun) {
+    const pi = id === 'pistol', k = ease(a); if (!G0 && vmMesh) G0 = pi ? gripAt(vmMesh, 1, -.02, .05) : gripAt(vmMesh, 2, .1, .16);
+    to = [lerp(pi ? .13 : .16, 0, k), lerp(pi ? -.15 : -.155, pi ? -.148 : -.153, k), lerp(pi ? -.46 : -.55, pi ? -.44 : -.46, k) + P.kick * .07, P.kick * .14 - RK * .35 - P.relK * .35, RK * .55 + P.relK * .12 + (1 - k) * .04, P.relK * .24 + RK * .2];
+    if (pi) hr = [G0[0], G0[1] - .002, G0[2], 1.42, 0, 0]; else hr = [G0[0], G0[1] - .03, G0[2], 1.72, .04, 0]; pose = 'trig';
+    const r = P.reload ? Math.sin(Math.min(1, 1 - P.reload.t / d.reload) * Math.PI * 2 - Math.PI / 2) * .5 + .5 : 0; left = { on: hold, p: pi ? [G0[0] - .016, G0[1] - .012, G0[2] - .012, 1.3, -.28, 0] : [G0[0] + .004, .012, -.17, 0, .42, 1.45] }; left.p[1] -= r * .16; left.p[2] += r * .1; lpose = pi ? 'cup' : 'can';
+  } else if (mel) {
+    const M = MOVE[LONG[id] ? 'long' : id === 'spear' ? 'spear' : 'blade']; if (!G0 && vmMesh) { const h = HOLD[id] || [0, .1]; G0 = gripAt(vmMesh, 2, h[0], h[1]); }
+    to = !S ? M[0] : sk < .24 ? mix6(M[0], M[1], ease(sk / .24)) : sk < .46 ? mix6(M[1], M[2], Math.pow((sk - .24) / .22, 1.6)) : sk < .58 ? M[2] : mix6(M[2], M[0], ease((sk - .58) / .42)); to = to.slice(); to[3] -= RK * .25; to[4] += RK * .3; hr = [0, 0, 0, LONG[id] ? .28 : id === 'spear' ? .55 : .35, 0, 0];
+  } else if (it) {
+    const tall = /soda|bottle|beans|peaches|matches|torch/.test(id), big = /pack|jacket|coat|parka|vest|log|hide|stash|bedroll|spikes|campfire|stick/.test(id), rod = id === 'rod'; if (!G0 && vmMesh) { vmMesh.scale.setScalar(rod ? 1 : big ? .4 : .85); G0 = rod ? gripAt(vmMesh, 2, .1, .4) : gripAt(vmMesh, 1, -9, 9); }
+    to = [.18, -.13, -.42, rod ? .6 : .1, rod ? .1 : .3, 0]; pose = rod ? 'grip' : tall ? 'can' : 'cup'; hr = rod ? [0, 0, 0, .35, 0, 0] : tall ? [.0, 0, .002, 1.45, 0, 0] : [.006, -.012, .01, 1.1, .2, -.75];
+    if (eat) { const k = Math.min(1, bt * 4) * Math.min(1, (1 - bt) * 6), dr = B.label[0] === 'D'; to = mix6(to, [.05, -.135 + Math.sin(B.t * 11) * .006 * (dr ? .3 : 1), -.3, dr ? 1.05 : .5, .5, .1], ease(k)); }
+  } else { // bare hands: low and loose, up in front of you once a fight starts
+    if (S) fightT = 4; fightT -= dt; const g = P.guard = lerp(P.guard || 0, fightT > 0 ? 1 : 0, Math.min(1, dt * 7)); if (S && S !== P._s) { P._s = S; side = -side; } const pk = S ? (sk < .42 ? Math.pow(sk / .42, 2) : 1 - ease((sk - .42) / .58)) : 0, pr = side > 0 ? pk : 0, pl = side > 0 ? 0 : pk;
+    const lo = [.2, -.2, -.43, 1.12, .5, -.35], hi = [.15, -.13, -.45, 1.15, .3, -.2], hit = [.02, -.09, -.66, 1.5, .1, -.9]; to = mix6(mix6(lo, hi, g), hit, pr); const q = mix6(mix6(lo, hi, g), hit, pl); q[2] += g * .03 * (1 - pl); left = { p: [-q[0], q[1], q[2], q[3], -q[4], -q[5]] }; pose = lpose = g > .3 ? 'fist' : 'rest';
+  }
+  if (B && !eat) { const w = Math.sin(vt * 9), k = P.busyK; to = mix6(to, [.09 + w * .012, -.17 + Math.cos(vt * 9) * .008, -.38, .9, .5, .2], k); left = { p: mix6([-.2, -.4, -.4, 1, -.3, .2], [-.08 - w * .012, -.18 - Math.cos(vt * 9) * .008, -.39, 1, -.55, -.2], k) }; lpose = 'pinch'; }
+  if (lit) { left = { p: [-.19, -.145, -.44, .12, .3, 1.0], torch: 1 }; lpose = 'grip'; }
+  const k = S || gun ? 1 : Math.min(1, dt * 16); for (let i = 0; i < 6; i++) cur[i] = lerp(cur[i], to[i], k);
+  hold.position.set((cur[0] * (gun ? lerp(kx, 1, a) : kx)) + bx, cur[1] - by - down, cur[2]); hold.rotation.set(cur[3], cur[4], cur[5]);
+  if (vmMesh) { const ax = id === 'axe' ? 1.57 : 0; vmMesh.rotation.set(0, mel || gun ? 0 : .4, ax); if (gun) vmMesh.position.set(0, 0, 0); else { V.set(G0[0], G0[1], G0[2]).applyEuler(vmMesh.rotation); vmMesh.position.copy(V).negate(); } }
+  if (!R) { vm.visible = !P.placing && !P.dead; torch.visible = false; return; }
+  R.root.position.set(hr[0], hr[1], hr[2]); R.root.rotation.set(hr[3], hr[4], hr[5]); R.pose(pose, Math.min(1, dt * 14)); vm.visible = !P.placing && !P.dead; const sh = !!left; L.root.visible = L.sleeve.visible = sh || lp[1] > -.48; torch.visible = lit;
+  if (sh && left.on) { if (L.root.parent !== hold) hold.add(L.root); L.root.position.set(left.p[0], left.p[1], left.p[2]); L.root.rotation.set(left.p[3], left.p[4], left.p[5]); lp[1] = -.5; } else { if (L.root.parent !== vm) vm.add(L.root); const t = sh ? left.p : [-.22, -.55, -.38, lp[3], lp[4], lp[5]], kk = S && !it ? 1 : Math.min(1, dt * 12); for (let i = 0; i < 6; i++) lp[i] = lerp(lp[i], t[i], kk); L.root.position.set(lp[0] * kx + bx, lp[1] - by - (P.dead ? 1 : 0), lp[2]); L.root.rotation.set(lp[3], lp[4], lp[5]); }
+  L.pose(lpose, Math.min(1, dt * 14)); if (lit) { torch.position.copy(L.root.position); torch.rotation.set(.04, .1, 0); }
+  hold.updateMatrixWorld(true); R.reach(vm, .3 * kx + .02, -.52, .02); if (L.root.visible) L.reach(vm, -.3 * kx - .02, -.52, gun && id !== 'pistol' ? -.12 : .02);
 }
 
 // ---------- attacking ----------
@@ -149,7 +191,7 @@ P.update = (dt, time) => {
   if (In.jump && free) { In.jump = false; if (P.crouch) P.crouch = false; else if (!P.air && !swim && S.stam > 10) { P.vy = 6.3; P.air = true; S.stam -= 9; } } In.jump = false;
   P.eye = lerp(P.eye, P.crouch ? .95 : 1.62, Math.min(1, dt * 10)); const hv = P.held(), hd = hv && I[hv.id]; const ads = free && In.aim && hd && hd.gun && !P.reload && !P.sprinting && !P.busy; P.aim = clamp(P.aim + (ads ? dt : -dt) * 6, 0, 1);
   // steps
-  P.bob += P.speed * dt * 2.1; P.stepD = (P.stepD || 0) + P.speed * dt; if (P.stepD > (P.sprinting ? 2.5 : P.crouch ? 1.3 : 1.75) && !P.air) { P.stepD = 0; const wood = W.ground(P.x, P.z, P.y) > W.height(P.x, P.z) + .08; OZ.audio.play(depth > .15 && !wood ? 'drink' : wood ? 'stepwood' : 'step', P.crouch ? .07 : P.sprinting ? .3 : .17, OZ.rand(.88, 1.12)); OZ.noise(P.x, P.z, P.crouch ? 1.5 : P.sprinting ? 17 : 6.5, P); }
+  P.bob += P.speed * dt * 2.1; P.stepD = (P.stepD || 0) + P.speed * dt; if (P.stepD > (P.sprinting ? 2.5 : P.crouch ? 1.3 : 1.75) && !P.air) { P.stepD = 0; const wood = W.ground(P.x, P.z, P.y) > W.height(P.x, P.z) + .08; OZ.audio.play(depth > .15 && !wood ? 'drink' : wood ? 'stepwood' : 'step', P.crouch ? .07 : P.sprinting ? .3 : .17, OZ.rand(.88, 1.12)); OZ.noise(P.x, P.z, P.crouch ? 1 : P.sprinting ? 12 : 5, P); }
   // hands
   if (P.swing) { const o = P.swing.t; P.swing.t += dt; const h = P.swing.dur * .42; if (o < h && P.swing.t >= h) strike(P.swing.d, P.swing.it); if (P.swing.t >= P.swing.dur) P.swing = null; }
   if (P.reload) { if (P.held() !== P.reload.it) P.reload = null; else if ((P.reload.t -= dt) <= 0) { const it = P.reload.it, d = I[it.id], n = Math.min(d.mag - it.ammo, P.count(d.ammoId)); P.take(d.ammoId, n); it.ammo += n; P.reload = null; P.dirty = 1; } }

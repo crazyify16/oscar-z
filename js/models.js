@@ -50,6 +50,6 @@ async function chars(ld) {
 OZ.loadModels = async () => {
   const ld = new T.GLTFLoader(); if (/nomodels/.test(location.search)) return;
   const at = new Promise(ok => new T.TextureLoader().load('assets/img/atlas.webp', t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; OZ.itemMat.map = t; OZ.itemMat.needsUpdate = true; ok(); }, undefined, ok));
-  const r = await Promise.allSettled([props(ld), chars(ld), at]); for (const q of r) if (q.status === 'rejected') console.warn('Model fallback:', q.reason && q.reason.message); OZ.modelState = r.map(q => q.status);
+  const r = await Promise.allSettled([props(ld), chars(ld), at, OZ.loadHands(ld, model)]); for (const q of r) if (q.status === 'rejected') console.warn('Model fallback:', q.reason && q.reason.message); OZ.modelState = r.map(q => q.status);
 };
 })();
