@@ -68,12 +68,12 @@ const pan = e => OZ.audio;
 
 // ---------- infected ----------
 // how far off the player can be seen right now, in metres: light, fog, crouching, moving and the torch all count
-E.sight = (P, hunt) => { const G = OZ.game, day = G.light, base = (lerp(10, 24, day) + (P.lightOn ? (1 - day) * 12 : 0)) * G.fogK; if (G.wave) return 45; if (hunt) return Math.max(12, base * 1.2); return base * (P.crouch ? (P.speed < .4 ? .33 : .45) : P.speed < .4 ? .75 : P.speed > 4.5 ? 1.3 : 1); };
+E.sight = (P, hunt) => { const G = OZ.game, day = G.light, base = (lerp(10, 24, day) + (P.lightOn ? (1 - day) * 12 : P.glow ? (1 - day) * 8 : 0)) * G.fogK; if (G.wave) return 45; if (hunt) return Math.max(12, base * 1.2); return base * (P.crouch ? (P.speed < .4 ? .33 : .45) : P.speed < .4 ? .75 : P.speed > 4.5 ? 1.3 : 1); };
 class Zed {
   constructor(x, z, kind, home) { this.kind = kind; this.x = x; this.z = z; this.y = W.ground(x, z, W.height(x, z) + .2); this.yaw = Math.random() * PI2; this.hp = kind === 'zB' ? 78 : 105; this.st = 'idle'; this.t = Math.random() * 4; this.home = home; this.vis = E.makeVis(kind); E.scene.add(this.vis.root); this.see = 0; this.sense = Math.random() * .3; this.groan = 3 + Math.random() * 12; this.cd = 0; this.inv = null; this.sp = kind === 'zB' ? 4.9 + Math.random() * .4 : 3 + Math.random() * .6; }
   // r: how far the sound carries, d: how far away it was. Quiet sounds make it stop and look; loud ones bring it over, but only roughly to the right place
   hear(x, z, loud, r = 99, d = 0) {
-    if (this.dead || this.st === 'chase' || this.st === 'attack') return; const er = 2 + d * .14, tx = x + OZ.rand(-er, er), tz = z + OZ.rand(-er, er);
+    if (this.dead || this.st === 'chase' || this.st === 'attack' || this.st === 'climb') return; const er = 2 + d * .14, tx = x + OZ.rand(-er, er), tz = z + OZ.rand(-er, er);
     if (r < 20) { if (d > r * .5 && !W.los(this.x, this.y + 1.5, this.z, x, W.height(x, z) + 1, z)) return; this.see = Math.max(this.see, Math.min(.9, this.see + .06 + .22 * (1 - d / r))); if (this.st !== 'seek') this.look(tx, tz); else if (this.see > .45) { this.tx = tx; this.tz = tz; } return; }
     this.st = 'seek'; this.tx = tx; this.tz = tz; this.t = 12 + d * .5; if (loud) this.see = Math.max(this.see, .5);
   }
@@ -81,17 +81,17 @@ class Zed {
   // it has lost you: poke around the last place it saw you, then wander home
   giveUp(rest) { this.st = 'seek'; this.t = 7 + Math.random() * 4; this.see = 0; this.calm = rest; this.tgt = null; this.tx = this.lx + OZ.rand(-5, 5); this.tz = this.lz + OZ.rand(-5, 5); }
   hurt(d, fx, fz, by) {
-    if (this.dead) return; this.hp -= d; this.stag = d > 30 ? .5 : .2; const k = Math.min(1.1, d / 60); W.move(this, fx * k * .5, fz * k * .5, .32, 1.7); OZ.audio.at(this.hp > 0 ? 'hit' : 'zdie', this.x, this.z, 1);
+    if (this.dead) return; this.hp -= d; this.stag = d > 30 ? .5 : .2; if (this.st === 'climb') { this.st = 'chase'; this.stag = .7; } /* knocked off the ladder */ const k = Math.min(1.1, d / 60); W.move(this, fx * k * .5, fz * k * .5, .32, 1.7); OZ.audio.at(this.hp > 0 ? 'hit' : 'zdie', this.x, this.z, 1);
     if (this.hp <= 0) { this.dead = 1; this.t = 0; this.vis.set('dead'); this.inv = []; const n = Math.random() < .62 ? 1 : Math.random() < .4 ? 2 : 0; for (let i = 0; i < n; i++) this.inv.push(OZ.rollLoot('zed')); if (by === 'player') { OZ.game.s.kills++; } return; }
     if (by === 'player') { this.tgt = OZ.player; this.chase(OZ.player); } else if (by) { this.tgt = by; this.chase(by); }
   }
-  chase(t) { if (this.st !== 'chase' && this.st !== 'attack') { OZ.audio.at(this.kind === 'zB' ? 'screech2' : 'screech1', this.x, this.z, .9); for (const o of E.zeds) if (o !== this && !o.dead && o.st !== 'chase' && OZ.dist(o.x, o.z, this.x, this.z) < 10) o.hear(t.x, t.z, false, 40, 10); this.ran = 0; } if (this.st !== 'attack') this.st = 'chase'; this.tgt = t; this.lx = t.x; this.lz = t.z; this.lost = 0; }
+  chase(t) { if (this.st !== 'chase' && this.st !== 'attack' && this.st !== 'climb') { OZ.audio.at(this.kind === 'zB' ? 'screech2' : 'screech1', this.x, this.z, .9); for (const o of E.zeds) if (o !== this && !o.dead && o.st !== 'chase' && OZ.dist(o.x, o.z, this.x, this.z) < 10) o.hear(t.x, t.z, false, 40, 10); this.ran = 0; } if (this.st !== 'attack' && this.st !== 'climb') this.st = 'chase'; this.tgt = t; this.lx = t.x; this.lz = t.z; this.lost = 0; }
   update(dt, P) {
     if (this.dead) { this.t += dt; if (this.t < 2.5) { settle(this, dt); place(this, dt, P); } this.vis.root.visible = OZ.dist(this.x, this.z, P.x, P.z) < OZ.viewFar; return this.t < 150 || OZ.dist(this.x, this.z, P.x, P.z) < 30 && this.t < 300; }
-    const day = OZ.game.light; this.cd -= dt; this.t -= dt; if (this.stag > 0) { this.stag -= dt; settle(this, dt); place(this, dt, P); return true; }
+    const day = OZ.game.light, B = OZ.build; this.cd -= dt; this.t -= dt; if (this.stag > 0) { this.stag -= dt; settle(this, dt); place(this, dt, P); return true; }
     if (this.calm > 0) this.calm -= dt; this.sd = (this.sd || 0) + dt;
     if ((this.sense -= dt) <= 0) {
-      this.sense = .2 + Math.random() * .1; const el = this.sd, hunt = this.st === 'chase'; this.sd = 0; let near = 1e9, tg = null, saw = false;
+      this.sense = .2 + Math.random() * .1; const el = this.sd, hunt = this.st === 'chase' || this.st === 'climb'; this.sd = 0; let near = 1e9, tg = null, saw = false;
       for (const o of [P, ...E.npcs]) {
         if (o.dead) continue; const d = OZ.dist(this.x, this.z, o.x, o.z); let r = o === P ? E.sight(P, hunt) : 14; if (d > r) continue;
         const a = Math.abs(OZ.angDiff(this.yaw, Math.atan2(o.x - this.x, o.z - this.z))), touch = d < (o !== P ? 2 : P.crouch ? .9 : P.speed > .4 ? 2.2 : 1.5);
@@ -100,6 +100,7 @@ class Zed {
         if (o === P && !hunt) { if (this.calm > 0 && d > 8) continue; saw = true; const k = touch ? 1 : 1 - d / r; this.see += el * (.3 + k * k * 3.4); if (this.see < 1) { if (this.see > .3 && this.st !== 'seek') this.look(P.x, P.z); else if (this.st === 'seek' && this.see > .3) { this.tx = P.x; this.tz = P.z; } continue; } }
         if (d < near) { near = d; tg = o; }
       }
+      if (!tg && hunt && this.tgt === P && !P.dead && B.up && !P.crouch && !P.indoors && OZ.dist(this.x, this.z, B.up.x, B.up.z) < 9) tg = P; // it knows you are up there
       if (tg) this.chase(tg); else { if (!saw) this.see = Math.max(0, this.see - el * .16); if (hunt) this.lost += el; }
     }
     if ((this.groan -= dt) < 0) { this.groan = OZ.rand(6, 17); OZ.audio.at(OZ.pick(['groan1', 'groan2', 'groan3']), this.x, this.z, this.st === 'chase' ? .7 : .4); }
@@ -108,17 +109,19 @@ class Zed {
       this.at += dt; const o = this.tgt; if (o && !o.dead) this.yaw += clamp(OZ.angDiff(this.yaw, Math.atan2(o.x - this.x, o.z - this.z)), -dt * 5, dt * 5); if (this.at > .5 && !this.done) { this.done = 1; if (o && !o.dead && OZ.dist(o.x, o.z, this.x, this.z) < 1.95 && Math.abs((o.y || 0) - this.y) < 1.4) { const dm = (this.kind === 'zB' ? 9 : 13) * OZ.rand(.8, 1.2); if (o === P) P.hurt(dm, 'infected', this.x, this.z, .3); else o.hurt(dm, 0, 0, this); } } if (this.at > 1.05) { this.st = 'chase'; this.cd = .25; } an = 'attack';
     } else if (this.st === 'chase') {
       const o = this.tgt; if (!o || o.dead) { this.st = 'idle'; this.t = 2; } else {
-        if (this.lost < .5) { this.lx = o.x; this.lz = o.z; } this.ran = (this.ran || 0) + dt; const d = OZ.dist(this.x, this.z, o.x, o.z), dy = Math.abs(o.y - this.y); sp = this.sp * (1.08 - day * .1); if (this.ran > 11 && d > 5 && !OZ.game.wave) sp *= .64; /* out of breath */ step(this, this.lx, this.lz, sp, dt); an = 'run'; if (sp < 3.2 && this.kind === 'zA' && !(OZ.assets.chars && OZ.assets.chars.zA)) an = 'walk';
+        if (this.lost < .5) { this.lx = o.x; this.lz = o.z; } this.ran = (this.ran || 0) + dt; const d = OZ.dist(this.x, this.z, o.x, o.z), dy = Math.abs(o.y - this.y); sp = this.sp * (1.08 - day * .1); if (this.ran > 11 && d > 5 && !OZ.game.wave) sp *= .64; /* out of breath */ const up = o === P && P.y > this.y + 2, lad = up ? B.ladderFor(this) : null, tree = up && !lad && B.up; if (lad) { step(this, lad.lo[0], lad.lo[2], sp, dt); const c = lad.o._cl; if (lad.d < 1 && !(c && c !== this && !c.dead && c.st === 'climb')) { lad.o._cl = this; this.cl = lad; lad.t = 0; lad.f = [this.x, this.z]; this.st = 'climb'; } } else if (tree) step(this, tree.x, tree.z, sp, dt); else step(this, this.lx, this.lz, sp, dt); an = 'run'; if (tree && OZ.dist(this.x, this.z, tree.x, tree.z) < 2 && this.cd <= 0) { this.cd = 1.1 + Math.random() * .4; this.vis.hit(); an = 'attack'; B.shake(tree); } if (sp < 3.2 && this.kind === 'zA' && !(OZ.assets.chars && OZ.assets.chars.zA)) an = 'walk';
         const block = this.block && this.block.door || this.door; if (block && !block.open && this.cd <= 0 && OZ.dist(this.x, this.z, block.x, block.z) < 1.7) { this.cd = 1.1; this.vis.hit(); an = 'attack'; block.hp -= 12; OZ.audio.at('chop', block.x, block.z, .9); if (block.hp <= 0) { W.breakDoor(block); E.puff(block.x, block.y + 1, block.z, 14, 0x6b5136, 2); } } else if (this.block && this.block.placed && this.cd <= 0) { this.cd = 1.1; OZ.game.damagePlaced(this.block.placed, 10); }
         if (d < 1.45 && dy < 1.3 && this.cd <= 0 && W.los(this.x, this.y + 1.3, this.z, o.x, o.y + 1.1, o.z)) { this.st = 'attack'; this.at = 0; this.done = 0; this.vis.hit(); an = 'attack'; OZ.audio.at('zattack', this.x, this.z, .9); } else if (d < 1.1) an = 'idle';
         if (OZ.game.wave && o === P) { if (this.lost > 9) this.giveUp(0); } else if (this.lost > .8 && OZ.dist(this.x, this.z, this.lx, this.lz) < 1.5 || this.lost > 6) this.giveUp(0); else if (d > 34 || this.ran > 24 && d > 12) this.giveUp(8);
       }
+    } else if (this.st === 'climb') { // hand over hand up a ladder someone left down
+      const c = this.cl; if (c.o.pull || !B.live.includes(c.o) || P.dead) this.st = 'chase'; else { c.t += dt / 3.8; const k = Math.min(1, c.t * 6), h = Math.min(1, c.t / .85), f = Math.max(0, (c.t - .85) / .15); this.x = lerp(lerp(c.f[0], c.lo[0], k), c.hi[0], f); this.z = lerp(lerp(c.f[1], c.lo[2], k), c.hi[2], f); this.y = lerp(c.lo[1], c.hi[1], h); this.yaw = Math.atan2(c.hi[0] - c.lo[0], c.hi[2] - c.lo[2]); an = 'walk'; sp = 1.6; if ((this.cr = (this.cr || 0) - dt) < 0) { this.cr = .7; OZ.audio.at('stepwood', this.x, this.z, .6); } if (c.t >= 1) { this.y = c.hi[1]; this.st = 'chase'; } }
     } else if (this.st === 'look') { // stop, turn towards it, and think it over
       this.yaw += clamp(OZ.angDiff(this.yaw, Math.atan2(this.tx - this.x, this.tz - this.z)), -dt * 2.2, dt * 2.2); if (this.t < 0) { if (this.see > .4) { this.st = 'seek'; this.t = 12; } else { this.st = 'idle'; this.t = OZ.rand(1, 4); } }
     } else if (this.st === 'seek' || this.st === 'wander') { sp = this.st === 'seek' ? 1.7 : .8; step(this, this.tx, this.tz, sp, dt); an = 'walk'; if (OZ.dist(this.x, this.z, this.tx, this.tz) < 1.2 || this.t < 0 || (this.jam || 0) > 5) { this.st = 'idle'; this.t = OZ.rand(2, 9); this.jam = 0; } }
     else if (this.t < 0) { const h = this.home || this, r = this.home ? this.home.r : 14; this.st = 'wander'; this.t = 14; const a = Math.random() * PI2, q = Math.random() * r * .8; if (this.home && OZ.dist(this.x, this.z, h.x, h.z) > r) { this.tx = h.x + Math.sin(a) * q; this.tz = h.z + Math.cos(a) * q; } else { this.tx = this.x + Math.sin(a) * 9; this.tz = this.z + Math.cos(a) * 9; } }
     if (this.cdAnim > 0) this.cdAnim -= dt; else this.vis.set(an, sp); if (an === 'attack' && this.st === 'chase') this.cdAnim = .7;
-    settle(this, dt); place(this, dt, P); return true;
+    if (this.st !== 'climb') settle(this, dt); else this.vy = 0; place(this, dt, P); return true;
   }
 }
 
