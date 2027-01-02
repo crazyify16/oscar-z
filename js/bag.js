@@ -17,7 +17,7 @@ U.tick = dt => {
 const nearby = () => OZ.ground.filter(g => OZ.dist(g.x, g.z, P.x, P.z) < 3 && Math.abs(g.y - P.y) < 2);
 function holders() { // bodies and crates within reach
   const l = []; for (const L of [OZ.ent.zeds, OZ.ent.npcs]) for (const e of L) if (e.dead && e.inv && e.inv.length && OZ.dist(e.x, e.z, P.x, P.z) < 3) l.push({ name: e.name || 'Infected', inv: e.inv, icon: 'body' });
-  for (const o of OZ.placed.live) if (o.type === 'stash' && OZ.dist(o.x, o.z, P.x, P.z) < 3) l.push({ name: 'Stash crate', inv: o.inv, max: 16, store: 1, icon: 'bag' }); return l.filter(b => !U.box || b.inv !== U.box.inv);
+  for (const o of OZ.placed.live) if (o.type === 'stash' && OZ.dist(o.x, o.z, P.x, P.z) < 3) l.push({ name: 'Stash crate', inv: o.inv, max: 16, store: 1, icon: 'bag' }); for (const o of OZ.build.live) if (o.inv && !o.bp && OZ.dist(o.x, o.z, P.x, P.z) < 3 && Math.abs(o.y - P.y) < 2) l.push({ name: OZ.build.kinds[o.type].name, inv: o.inv, max: OZ.build.kinds[o.type].inv, store: 1, icon: 'bag' }); return l.filter(b => !U.box || b.inv !== U.box.inv);
 }
 
 // ---------- inventory screen ----------
@@ -104,7 +104,7 @@ panel.addEventListener('click', e => {
 });
 
 // ---------- crafting ----------
-const CATS = [['Food and water', ['meat', 'fish', 'clean']], ['Medicine', ['bandage', 'medkit']], ['Weapons and tools', ['sknife', 'spear', 'nailbat', 'rod', 'spikes']], ['Camp', ['campfire', 'bedroll', 'stash']], ['Clothing and materials', ['hidepack', 'scrapvest', 'rope', 'stick']]]; let rec = null;
+const CATS = [['Food and water', ['meat', 'fish', 'clean']], ['Medicine', ['bandage', 'medkit']], ['Weapons and tools', ['sknife', 'saxe', 'spear', 'nailbat', 'rod', 'spikes']], ['Camp', ['campfire', 'bedroll', 'stash']], ['Clothing and materials', ['hidepack', 'scrapvest', 'rope', 'stick']]]; let rec = null;
 U.views.craft = () => {
   const fire = P.fireD < 3.4, R = OZ.RECIPES, st = new Map(R.map(r => [r, P.canCraft(r)])); if (!rec) rec = R.find(r => !st.get(r)) || R[0]; const r = rec, d = I[r.out], no = st.get(r), busy = P.busy;
   const need = (id, h, n) => `<div class="need${h ? '' : ' no'}">${img(id)}<b>${esc(I[id].name)}</b><span>${n}</span></div>`, tools = r.tool ? r.tool.find(t => P.count(t)) : null;
@@ -130,7 +130,7 @@ function drawMap() {
   const cv = $('mapc'); if (!cv) return; const b = cv.parentNode.getBoundingClientRect(), R = Math.min(2, devicePixelRatio || 1), w = b.width, h = b.height; if (cv.width !== Math.round(w * R)) { cv.width = Math.round(w * R); cv.height = Math.round(h * R); } const c = cv.getContext('2d'); if (!sheet) sheet = makeSheet();
   V.s = clamp(V.s, Math.max(w, h) / 1200, 5); const hx = w / 2 / V.s, hz = h / 2 / V.s; V.x = clamp(V.x, -600 + hx, 600 - hx); V.z = clamp(V.z, -600 + hz, 600 - hz); const X = x => (x - V.x) * V.s + w / 2, Z = z => (z - V.z) * V.s + h / 2; c.setTransform(R, 0, 0, R, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(sheet, X(-600), Z(-600), 1200 * V.s, 1200 * V.s);
   c.textAlign = 'center'; c.lineJoin = 'round'; const F = '"Barlow Condensed",sans-serif', txt = (t, x, y, col, f) => { c.font = f; c.lineWidth = 4; c.strokeStyle = 'rgba(232,220,188,.85)'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); }; for (const p of W.places) txt(p.name, X(p.x), Z(p.z) - Math.min(p.r * .75 * V.s, 60) - 5, p.safe ? '#33551c' : p.bandits ? '#8f2a16' : '#211a13', `700 ${w < 500 ? 15 : 17}px ${F}`);
-  const mk = (x, z, col, t) => { const a = X(x), y = Z(z); c.strokeStyle = col; c.lineWidth = 3.4; c.beginPath(); c.moveTo(a - 6, y - 6); c.lineTo(a + 6, y + 6); c.moveTo(a + 6, y - 6); c.lineTo(a - 6, y + 6); c.stroke(); if (t) txt(t, a, y + 21, col, `700 15px ${F}`); }; const s = OZ.game.s; for (const m of s.marks) mk(m.x, m.z, '#b0321a', m.t); for (const o of s.placed) if (o.type === 'stash') mk(o.x, o.z, '#20506a', 'Stash'); else if (o.type === 'bed') mk(o.x, o.z, '#33551c', 'Bed'); if (s.grave) mk(s.grave.x, s.grave.z, '#b0321a', 'Your old gear');
+  const mk = (x, z, col, t) => { const a = X(x), y = Z(z); c.strokeStyle = col; c.lineWidth = 3.4; c.beginPath(); c.moveTo(a - 6, y - 6); c.lineTo(a + 6, y + 6); c.moveTo(a + 6, y - 6); c.lineTo(a - 6, y + 6); c.stroke(); if (t) txt(t, a, y + 21, col, `700 15px ${F}`); }; const s = OZ.game.s; for (const m of s.marks) mk(m.x, m.z, '#b0321a', m.t); for (const o of s.placed) if (o.type === 'stash') mk(o.x, o.z, '#20506a', 'Stash'); else if (o.type === 'bed') mk(o.x, o.z, '#33551c', 'Bed'); else if (!o.bp && OZ.build.kinds[o.type]) { const n = { flag: 'Flag', raft: 'Raft', treehouse: 'Treehouse', cabin: 'Cabin', hut: 'Hut' }[o.type]; if (n) mk(o.x, o.z, o.type === 'flag' ? '#b0321a' : '#33551c', n); } if (s.grave) mk(s.grave.x, s.grave.z, '#b0321a', 'Your old gear');
   c.save(); c.translate(X(P.x), Z(P.z)); c.rotate(-P.yaw); c.fillStyle = '#c22f18'; c.strokeStyle = '#f3ead0'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -13); c.lineTo(9, 10); c.lineTo(0, 5); c.lineTo(-9, 10); c.closePath(); c.stroke(); c.fill(); c.restore();
 }
 U.views.map = () => {

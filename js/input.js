@@ -20,6 +20,7 @@ In.bind = () => {
   const tap = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (e.pointerType !== 'mouse') In.mode(true); OZ.audio.start(); fn(e); });
   tap('bAim', () => { if (!playing()) return; In.aim = !In.aim; $('bAim').classList.toggle('on', In.aim); }); tap('bJump', () => { if (playing()) In.jump = true; }); tap('bCrouch', () => { if (playing()) { P().crouch = !P().crouch; } }); tap('bReload', () => { if (playing()) P().startReload(); }); tap('bLight', () => { if (playing()) OZ.game.torch(); }); tap('pill', () => { if (playing()) P().interact(); });
   tap('bBag', () => { if (OZ.game.running && !P().dead) OZ.ui.toggle('bag'); }); tap('bMap', () => { if (OZ.game.running && !P().dead) OZ.ui.toggle('map'); }); tap('bMenu', () => { if (OZ.game.running && !P().dead) OZ.ui.pause(); });
+  tap('bBook', () => { if (OZ.game.running && !P().dead) OZ.book.toggle(); }); tap('bTurn', () => { if (playing()) OZ.build.turn(); }); tap('bDone', () => { if (playing()) P().stopPlacing(); }); tap('undo', () => { if (playing()) P().undo(); }); OZ.build.bindBar();
   $('hot').addEventListener('pointerdown', e => { const b = e.target.closest('[data-i]'); if (!b) return; e.preventDefault(); e.stopPropagation(); if (e.pointerType !== 'mouse') In.mode(true); if (playing()) P().select(+b.dataset.i); });
   addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('touchmove', e => { if (OZ.ui.lifted || !e.target.closest('.scroll')) e.preventDefault(); }, { passive: false });
 
@@ -38,7 +39,7 @@ In.bind = () => {
   }; In.lock = lock; In.grab = () => { In.click = 1; ask = 0; lock(); In.click = 0; };
   document.addEventListener('pointerlockchange', () => { const was = In.locked, quiet = In.quiet; In.quiet = 0; In.locked = document.pointerLockElement === pad; ask = 0; if (In.locked) { In.held = 1; refused = 0; skip = 2; if (!playing() || In.touch) In.unlock(); } else { In.fire = In.aim = false; if (was && playing() && !quiet && !In.touch) OZ.ui.pause(); } }); document.addEventListener('pointerlockerror', () => { ask = 0; });
   In.unlock = () => { if (In.locked) { In.quiet = 1; try { document.exitPointerLock(); } catch (e) { } } };
-  pad.addEventListener('mousedown', e => { if (In.touch && Date.now() - (In.tt || 0) < 900) return; In.mode(false); OZ.audio.start(); if (!playing()) return; if (!In.locked && !In.free) { clicked = 1; In.click = 1; ask = 0; lock(); In.click = 0; return; } if (e.button === 0) In.fire = In.fireNew = true; if (e.button === 2) In.aim = true; }); addEventListener('mouseup', e => { if (e.button === 0) In.fire = false; if (e.button === 2) In.aim = false; });
+  pad.addEventListener('mousedown', e => { if (In.touch && Date.now() - (In.tt || 0) < 900) return; In.mode(false); OZ.audio.start(); if (!playing()) return; if (!In.locked && !In.free) { clicked = 1; In.click = 1; ask = 0; lock(); In.click = 0; return; } if (e.button === 0) In.fire = In.fireNew = true; if (e.button === 2) { if (P().placing) P().stopPlacing(); else In.aim = true; } }); addEventListener('mouseup', e => { if (e.button === 0) In.fire = false; if (e.button === 2) In.aim = false; });
   pad.addEventListener('touchstart', () => { In.tt = Date.now(); }, { passive: true });
   addEventListener('mousemove', e => {
     if (In.touch || !playing()) return; if (!(e.buttons & 1)) In.fire = false; if (!(e.buttons & 2)) In.aim = false; In.cx = e.clientX / innerWidth; if (!In.locked && !In.free) return;
@@ -48,12 +49,12 @@ In.bind = () => {
   document.documentElement.addEventListener('mouseleave', () => { In.cx = .5; });
   // called every frame, even while the world waits
   let since = 0; In.watch = now => { const l = want() && !In.locked; if (!l) since = 0; else { if (!since) since = now; if (now - since > 250 && window.ozApp && document.hasFocus()) lock(); } In.lost = l && now - since > 350; const g = $('grab'); if (g.hidden === In.lost) { g.hidden = !In.lost; if (In.lost) In.reset(); } };
-  addEventListener('wheel', e => { if (!playing()) return; P().select((P().sel + (e.deltaY > 0 ? 1 : 4)) % 5); }, { passive: true });
+  addEventListener('wheel', e => { if (!playing()) return; if (OZ.build.cycle(e.deltaY > 0 ? 1 : -1)) return; P().select((P().sel + (e.deltaY > 0 ? 1 : 4)) % 5); }, { passive: true });
   // ---------- keyboard ----------
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') return; const k = e.code; if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(k)) e.preventDefault(); if (e.repeat) return; keys[k] = 1; if (!OZ.game.running) return; if (k[0] === 'K' || k === 'Tab' || k === 'Space') In.mode(false); const p = P();
-    if (k === 'Escape' || k === 'KeyP') { if (OZ.ui.open) OZ.ui.closeAll(); else if (!p.dead) OZ.ui.pause(); return; } if (p.dead) return; if (k === 'Tab' || k === 'KeyI') return OZ.ui.toggle('bag'); if (k === 'KeyM') return OZ.ui.toggle('map'); if (k === 'KeyK') return OZ.ui.toggle('craft'); if (!playing()) return;
-    if (k === 'KeyE') p.interact(); else if (k === 'KeyR') p.startReload(); else if (k === 'KeyF') OZ.game.torch(); else if (k === 'KeyC' || k === 'ControlLeft') p.crouch = !p.crouch; else if (k === 'Space') In.jump = true; else if (k === 'KeyQ') p.stopPlacing(); else if (/^Digit[1-5]$/.test(k)) p.select(+k[5] - 1);
+    if (k === 'Escape' || k === 'KeyP') { if (OZ.ui.open) OZ.ui.closeAll(); else if (!p.dead) OZ.ui.pause(); return; } if (p.dead) return; if (k === 'Tab' || k === 'KeyI') return OZ.ui.toggle('bag'); if (k === 'KeyM') return OZ.ui.toggle('map'); if (k === 'KeyK') return OZ.ui.toggle('craft'); if (k === 'KeyB') return OZ.book.toggle(); if (!playing()) return;
+    if (k === 'KeyE') p.interact(); else if (k === 'KeyR') p.placing && p.placing.bp ? OZ.build.turn() : p.startReload(); else if (k === 'KeyX') p.undo(); else if (k === 'KeyF') OZ.game.torch(); else if (k === 'KeyC' || k === 'ControlLeft') p.crouch = !p.crouch; else if (k === 'Space') In.jump = true; else if (k === 'KeyQ') p.stopPlacing(); else if (/^Digit[1-5]$/.test(k)) p.select(+k[5] - 1);
   }); addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('blur', () => { In.reset(); In.cx = .5; if (playing() && !In.touch) OZ.ui.pause(); });
 };
 const keys = {};

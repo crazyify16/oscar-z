@@ -12,6 +12,10 @@ const POSE = OZ.POSES = {
   trig: { f: [[26, 46, 20, 0], [66, 84, 46, 0], [70, 84, 46, 0], [72, 84, 46, 0]], t: [[14, 14, 0], [18, 0, 0], [22, 0, 0]] },
   cup: { f: all(50, 62, 34), t: [[14, 10, 0], [20, 0, 0], [20, 0, 0]] },
   can: { f: [[30, 42, 24, 0], [34, 44, 26, 0], [38, 46, 26, 0], [42, 46, 26, 0]], t: [[4, -6, 0], [16, 0, 0], [22, 0, 0]] },
+  loose: { f: all(48, 62, 34), t: [[14, 14, 0], [22, 0, 0], [24, 0, 0]] },
+  wrap: { f: all(56, 74, 40), t: [[8, 2, 0], [10, 0, 0], [10, 0, 0]] },
+  reach: { f: [[12, 16, 10, 3], [14, 18, 12, 0], [18, 22, 14, -3], [22, 24, 14, -7]], t: [[-4, -14, 0], [6, 0, 0], [8, 0, 0]] },
+  palm: { f: [[20, 26, 16, 2], [22, 28, 18, 0], [26, 30, 18, -2], [30, 32, 18, -5]], t: [[0, -10, 0], [14, 0, 0], [16, 0, 0]] },
   pinch: { f: [[46, 50, 22, 0], [56, 62, 34, 0], [64, 76, 42, 0], [70, 80, 44, 0]], t: [[18, 16, 0], [18, 0, 0], [16, 0, 0]] }
 };
 const C = [.002, -.046, .016]; // where a held bar crosses the palm
@@ -23,7 +27,7 @@ OZ.loadHands = (ld, model) => model(ld, 'hand').then(async g => {
 });
 function sleeve() { // starts at the wrist, runs along +Z, folds pushed in and out of the cloth
   const P = [], U = [], I = [], A = 22, L = 26, len = .46;
-  for (let j = 0; j <= L; j++) for (let i = 0; i <= A; i++) { const v = j / L, a = i / A * 6.28319, cuff = v < .1, k = Math.min(1, Math.max(0, (v - .1) * 9)), r = (cuff ? .0315 + .004 * Math.sin(v * 31) : .0375 + .026 * Math.pow(v, .8)) + k * (.0032 * Math.sin(v * 58 + 1.4 * Math.sin(a) + a) + .0024 * Math.sin(v * 31 - a * 2) + .0014 * Math.sin(a * 3 + v * 90)); P.push(Math.cos(a) * r * .9, Math.sin(a) * r * 1.06, v * len - .012); U.push(i / A, v < .1 ? v * 1.3 : .13 + (v - .1) * .96); }
+  for (let j = 0; j <= L; j++) for (let i = 0; i <= A; i++) { const v = j / L, a = i / A * 6.28319, cuff = v < .1, k = Math.min(1, Math.max(0, (v - .1) * 9)), r = (cuff ? .0315 + .004 * Math.sin(v * 31) : .0375 + .026 * Math.pow(v, .8)) + k * (.0032 * Math.sin(v * 58 + 1.4 * Math.sin(a) + a) + .0024 * Math.sin(v * 31 - a * 2) + .0014 * Math.sin(a * 3 + v * 90)); P.push(Math.cos(a) * r * .9, Math.sin(a) * r * 1.06, v * len - .012 + Math.max(0, v - .8) * 1.1); U.push(i / A, v < .1 ? v * 1.3 : .13 + (v - .1) * .96); }
   for (let j = 0; j < L; j++) for (let i = 0; i < A; i++) { const a = j * (A + 1) + i, b = a + 1, c = a + A + 1, d = c + 1; I.push(a, b, c, b, d, c); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals();
   const n = g.attributes.normal; for (let j = 0; j <= L; j++) { const a = j * (A + 1), b = a + A, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z); n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); } return g;

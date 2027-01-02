@@ -4,8 +4,8 @@
 const OZ = window.OZ;
 const BUS = {
   amb: ['day', 'night', 'rain', 'fire', 'thunder', 'crow', 'owl', 'farshot', 'creak'],
-  ui: ['bagopen', 'bagclose', 'tick', 'deny', 'wear', 'drop', 'pickup', 'pkcan', 'pkgun', 'pkammo', 'pkbottle', 'pkwood', 'sting', 'rummage'],
-  fx: ['rifle', 'pistol', 'reload', 'dry', 'swing', 'hit', 'chop', 'step', 'stepwood', 'groan1', 'groan2', 'groan3', 'screech1', 'screech2', 'zattack', 'zdie', 'hurt', 'eat', 'drink', 'bandage', 'craft', 'heli', 'radio', 'dooropen', 'doorshut', 'heart', 'breath']
+  ui: ['bagopen', 'bagclose', 'tick', 'deny', 'wear', 'drop', 'pickup', 'pkcan', 'pkgun', 'pkammo', 'pkbottle', 'pkwood', 'sting', 'rummage', 'page'],
+  fx: ['rifle', 'pistol', 'reload', 'dry', 'swing', 'hit', 'chop', 'step', 'stepwood', 'groan1', 'groan2', 'groan3', 'screech1', 'screech2', 'zattack', 'zdie', 'hurt', 'eat', 'drink', 'bandage', 'craft', 'heli', 'radio', 'dooropen', 'doorshut', 'heart', 'breath', 'treefall', 'logset', 'hammer', 'cans']
 };
 const busOf = {}, NAMES = []; for (const b in BUS) for (const n of BUS[b]) { busOf[n] = b; NAMES.push(n); }
 const A = OZ.audio = { ctx: null, buf: {}, loops: {} }, LONG = { fire: 2.4 }; let live = 0;
